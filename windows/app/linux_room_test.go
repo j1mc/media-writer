@@ -151,7 +151,7 @@ func TestLinuxRoomReceiptPowerShellDeclarationCarriesTheReceipt(t *testing.T) {
 }
 
 func TestLinuxRoomRemovalCompletionCleanupRetries(t *testing.T) {
-	for _, failSuffix := range []string{".removal", ".deleted", "", ".complete"} {
+	for _, failSuffix := range []string{".removal", ".deleted", ".pending", "", ".complete"} {
 		t.Run("failure-at-"+failSuffix, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), linuxRoomReceiptName)
 			receipt := testLinuxRoomReceipt()
@@ -159,6 +159,9 @@ func TestLinuxRoomRemovalCompletionCleanupRetries(t *testing.T) {
 				if err := persistNewLinuxRoomReceipt(path+suffix, receipt); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if err := os.WriteFile(path+".pending", []byte("linux-room-pending\n"), 0600); err != nil {
+				t.Fatal(err)
 			}
 			read := func(path string) (LinuxRoomReceipt, error) {
 				data, err := os.ReadFile(path)
@@ -184,7 +187,7 @@ func TestLinuxRoomRemovalCompletionCleanupRetries(t *testing.T) {
 			if err := finalizeLinuxRoomRemoval(path, receipt, read, os.Remove); err != nil {
 				t.Fatalf("safe cleanup retry: %v", err)
 			}
-			for _, suffix := range []string{"", ".removal", ".deleted", ".complete"} {
+			for _, suffix := range []string{"", ".pending", ".removal", ".deleted", ".complete"} {
 				if _, err := os.Lstat(path + suffix); !os.IsNotExist(err) {
 					t.Fatalf("receipt remains: %s %v", suffix, err)
 				}
