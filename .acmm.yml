@@ -5,3 +5,10 @@ waivers:
       Hive applies review feedback as part of its automated process for this
       repository. See issue #39. A second workflow would add another write-token
       trust boundary.
+  - id: acmm:ai-fix-workflow
+    satisfied_by: hive
+    reason: >
+      Hive handles issues labelled ai-fix-requested as part of its automated
+      process for this repository. See issue #41 and PR #80. This repository
+      does not hold an AI API key secret for a separate workflow, and a second
+      handler would duplicate Hive and add another write-token trust boundary.
