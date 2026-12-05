@@ -2,9 +2,11 @@
 
 ## One-click download (the default page)
 
-[iso.tunaos.org](https://iso.tunaos.org) opens on one screen: pick a desktop,
-optionally change **Based on**, and press the one button. What the button does
-depends on evidence, not preference (`app/public/quick-start.js`):
+The default page opens on one screen: pick a desktop, optionally change
+**Based on**, and press the one button. Upstream TunaOS serves this site at
+[iso.tunaos.org](https://iso.tunaos.org); this repository's own deploy job
+stays off until a maintainer confirms the domain and secrets. What the button
+does depends on evidence, not preference (`app/public/quick-start.js`):
 
 1. **Download the installer image.** The page uses this route when the
    catalog pins an installer image for the cell. CI built the image and
@@ -85,7 +87,8 @@ after install.
 
 ## The full builder
 
-Open the full builder ([iso.tunaos.org/?customize=1](https://iso.tunaos.org/?customize=1))
+Open the full builder (add `?customize=1` to the site URL, as at
+[iso.tunaos.org/?customize=1](https://iso.tunaos.org/?customize=1))
 to choose any image. A cell with a pinned installer image offers
 **Download the installer image**: the tab fetches the image, verifies it,
 and saves one file. The file boots as an ISO and also works with `dd`.

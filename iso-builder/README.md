@@ -2,7 +2,7 @@
 
 Build a bootable **live ISO** from any bootable container image — **entirely in your browser**. No server, no upload: CI uses the same engine ([tacklebox](https://github.com/tuna-os/tacklebox)). We compile it to WebAssembly, and it runs client-side.
 
-**Live:** <https://iso.tunaos.org>
+**Live site:** none from this repository yet; the deploy job stays off until a maintainer confirms the domain and secrets (see [Deploy](#deploy)). Upstream TunaOS hosts its copy at <https://iso.tunaos.org>.
 
 ---
 
@@ -21,7 +21,7 @@ Never post account credentials or API keys in issues or pull requests.
 
 ## Screenshots
 
-<img src="https://raw.githubusercontent.com/projectbluefin/media-writer/refs/heads/screenshots/website/01-home.png" width="480" alt="The download page of iso.tunaos.org">
+<img src="https://raw.githubusercontent.com/projectbluefin/media-writer/refs/heads/screenshots/website/01-home.png" width="480" alt="The download page of the browser ISO builder">
 
 The Playwright tests take a screenshot of each page. The
 [screenshots branch](https://github.com/projectbluefin/media-writer/tree/screenshots#website-browser-iso-builder)
@@ -37,7 +37,7 @@ For step-by-step browser instructions and current limits, see the [browser quick
 
 **Customize settings** (or `?customize=1`) opens the full builder. It offers any image and platform, system packages ([remora](https://github.com/tuna-os/remora)), custom repos and a custom registry relay. It also has the build-on-your-computer fallback. The app planner stays hidden until the engine applies the chosen Flatpaks. Today the engine only writes them to `/LiveOS/flatpak-preload.json`, and no live session or installer reads that file.
 
-**Escape Hatch** is the native app for macOS, Windows and Linux; it lives in [projectbluefin/media-writer](https://github.com/projectbluefin/media-writer). Besides moving a computer to TunaOS, it writes the installer image to a USB stick with the same tacklebox engine. Downloads: the latest [`media-writer-v*` release](https://github.com/projectbluefin/media-writer/releases); `downloads.json` links them from iso.tunaos.org at deploy time.
+**Escape Hatch** is the native app for macOS, Windows and Linux; it lives in [projectbluefin/media-writer](https://github.com/projectbluefin/media-writer). Besides moving a computer to TunaOS, it writes the installer image to a USB stick with the same tacklebox engine. Downloads: the latest [`media-writer-v*` release](https://github.com/projectbluefin/media-writer/releases); `downloads.json` links them from the deployed site at deploy time.
 
 ---
 

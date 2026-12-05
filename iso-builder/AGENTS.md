@@ -2,9 +2,11 @@
 
 Build a bootable **live ISO from any bootc image, entirely in the browser** —
 no server, no upload. The same engine CI uses
-([tacklebox](https://github.com/tuna-os/tacklebox)) compiled to WebAssembly and
-run client-side, served from <https://iso.tunaos.org>. `native/` is the
-desktop app around the same engine; `worker/` is the CORS relay.
+([tacklebox](https://github.com/tuna-os/tacklebox)) compiles to WebAssembly and
+runs in the browser. Upstream TunaOS serves its copy at
+<https://iso.tunaos.org>; this repository's own deploy job stays off under
+[Deploys need an opt-in on `main`](#deploys-need-an-opt-in-on-main). `native/`
+is the desktop app around the same engine; `worker/` is the CORS relay.
 
 Human docs: [`README.md`](README.md) (architecture, the relay sequence
 diagram), [`native/README.md`](native/README.md),
