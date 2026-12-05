@@ -62,6 +62,9 @@ secrets that sign the apps.
   `bootc install`. A change to the installer image as the payload must wait
   until tunaOS publishes one (`windows/docs/status.md`, `macos/ROADMAP.md`).
 
+See the [strategic dashboard](docs/strategy.md) for project goals, open work,
+and links to test results.
+
 History: `windows/` is tuna-os/wootc, `macos/` is tuna-os/bootsahi,
 `iso-builder/` is tuna-os/iso-builder and `bootc-migrate/` is
 tuna-os/bootc-migrate. Each came in with `git subtree`, so `git log` of each

@@ -1,4 +1,4 @@
-name: CI
+name: windows CI
 
 # One workflow for lint, the fast tier and every path-scoped build/test lane
 # (formerly ci.yml, ci-tests.yml and lint.yml: three runs and three `changes`
@@ -14,8 +14,11 @@ on:
   push:
     branches: [main]
     paths: ['windows/**', 'catalog/**', '.github/workflows/windows-*.yml']
+  # No paths filter: the workflow must report on every PR so that
+  # `windows-ci-required` can be a required check. The `changes` job scopes the
+  # heavy jobs instead.
   pull_request:
-    paths: ['windows/**', 'catalog/**', '.github/workflows/windows-*.yml']
+  merge_group:
   workflow_dispatch:
   # The full set once a day, whatever changed: the backstop for path scoping.
   schedule:
@@ -63,7 +66,7 @@ jobs:
           set -euo pipefail
           scope_paths() { git diff --name-only "$@" -- . ':/.github/workflows/windows-ci.yml' | sed 's|^windows/||'; }
           case "$EVENT" in
-            pull_request)
+            pull_request|merge_group)
               scope_paths HEAD^1 HEAD | tee /dev/stderr | .github/scripts/ci-scope.sh >> "$GITHUB_OUTPUT" ;;
             push)
               # The pushed range only. Every main commit still gets its own
@@ -356,3 +359,28 @@ jobs:
           print('Root element is unattend')
           "
 
+
+  # The one always-present result for branch protection. The path-scoped jobs
+  # above may be skipped, so none of them can be required on its own; this job
+  # runs on every PR and merge-queue run and fails unless every job succeeded or
+  # was skipped.
+  windows-ci-required:
+    if: always()
+    needs: [changes, build-deployer, build-app, validate-recipe, fast, classic-offline, integration, partition-policy, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No checkout here, so the workflow default (windows) does not exist and the
+    # runner cannot start bash in it.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Check all jobs succeeded
+        env:
+          NEEDS: ${{ toJson(needs) }}
+        run: |
+          FAILED=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result | IN("success","skipped") | not) | .key')
+          if [ -n "$FAILED" ]; then
+            echo "The following jobs did not succeed: $FAILED"
+            exit 1
+          fi

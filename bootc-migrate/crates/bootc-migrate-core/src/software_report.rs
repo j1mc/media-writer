@@ -611,6 +611,10 @@ fn read_installed_packages(root: &Path, package_db: PackageDb) -> Result<Vec<Ins
 }
 
 fn read_rpm_packages(root: &Path) -> Result<Vec<InstalledPackage>> {
+    read_rpm_packages_with_command(root, Command::new("rpm"))
+}
+
+fn read_rpm_packages_with_command(root: &Path, mut rpm: Command) -> Result<Vec<InstalledPackage>> {
     let database = if root.join("usr/lib/sysimage/rpm").exists() {
         "/usr/lib/sysimage/rpm"
     } else if root.join("usr/share/rpm").exists() {
@@ -618,12 +622,19 @@ fn read_rpm_packages(root: &Path) -> Result<Vec<InstalledPackage>> {
     } else {
         "/var/lib/rpm"
     };
-    let output = Command::new("rpm")
+    let output = match rpm
         .arg("--root")
         .arg(root)
         .args(["--dbpath", database, "-qa", "--qf", RPM_QUERY_FORMAT])
         .output()
-        .context("executing rpm query")?;
+    {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return crate::rpmdb::read_sqlite(root, database.trim_start_matches('/'))
+                .context("reading the rpm database without an rpm binary");
+        }
+        Err(error) => return Err(error).context("executing rpm query"),
+    };
     if !output.status.success() {
         bail!(
             "rpm query failed: {}",
@@ -1567,6 +1578,35 @@ mod tests {
         assert_eq!(
             fs::metadata(markdown).unwrap().permissions().mode() & 0o777,
             0o600
+        );
+    }
+
+    #[test]
+    fn rpm_query_falls_back_to_the_target_database_when_command_is_missing() {
+        use crate::rpmdb::tests::{create_database, insert_package, package_blob};
+
+        let root = tempfile::tempdir().unwrap();
+        let database = root.path().join("usr/share/rpm");
+        fs::create_dir_all(&database).unwrap();
+        fs::create_dir_all(root.path().join("usr/lib/sysimage")).unwrap();
+        std::os::unix::fs::symlink("../../share/rpm", root.path().join("usr/lib/sysimage/rpm"))
+            .unwrap();
+        let connection = create_database(&database);
+        let blob = package_blob(
+            "example",
+            &["/usr/lib/systemd/system/"],
+            &[("example.service", 0)],
+        );
+        insert_package(&connection, &blob);
+        drop(connection);
+
+        let missing_rpm = Command::new(root.path().join("missing-rpm"));
+        assert_eq!(
+            read_rpm_packages_with_command(root.path(), missing_rpm).unwrap(),
+            [InstalledPackage {
+                name: "example".to_string(),
+                files: vec!["/usr/lib/systemd/system/example.service".to_string()],
+            }]
         );
     }
 

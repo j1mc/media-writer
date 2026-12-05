@@ -1,0 +1,36 @@
+# Path-to-label rules for automatic pull request labeling (actions/labeler
+# format). This file is configuration only. No workflow applies it yet:
+# adding one needs a pinned action in .github/workflows/actions.lock and a
+# maintainer's review of the token it runs with.
+area/windows:
+  - changed-files:
+      - any-glob-to-any-file: windows/**
+area/macos:
+  - changed-files:
+      - any-glob-to-any-file: macos/**
+area/linux:
+  - changed-files:
+      - any-glob-to-any-file: linux/**
+area/helper:
+  - changed-files:
+      - any-glob-to-any-file: helper/**
+area/iso-builder:
+  - changed-files:
+      - any-glob-to-any-file: iso-builder/**
+area/bootc-migrate:
+  - changed-files:
+      - any-glob-to-any-file: bootc-migrate/**
+area/catalog:
+  - changed-files:
+      - any-glob-to-any-file: catalog/**
+area/brand:
+  - changed-files:
+      - any-glob-to-any-file: brand/**
+area/docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - docs/**
+          - '**/*.md'
+area/ci:
+  - changed-files:
+      - any-glob-to-any-file: .github/**

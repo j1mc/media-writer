@@ -3,8 +3,6 @@ name: CI alert
 on:
   # The job reads the triggering run's metadata only; it never checks out
   # or runs that run's code.
-  # Both iso-builder-ci.yml and windows-ci.yml are named "CI", so they share
-  # one alert issue.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows:
       - "actions-security"
@@ -12,7 +10,8 @@ on:
       - "bootc-migrate CI"
       - "bootc-migrate Release"
       - "Published catalogs"
-      - "CI"
+      - "iso-builder CI"
+      - "windows CI"
       - "media-writer-helper"
       - "media-writer-linux"
       - "bootsahi-app-build"

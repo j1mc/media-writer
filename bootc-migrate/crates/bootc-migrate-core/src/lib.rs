@@ -70,6 +70,7 @@ pub mod rebase_plan;
 pub mod reflink;
 pub mod registry;
 pub mod remap;
+mod rpmdb;
 pub mod scan;
 pub mod selinux;
 pub mod software_report;

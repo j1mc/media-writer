@@ -36,7 +36,7 @@
 # What is not established is that this job passes: verification is still
 # active (#126). Treat a failure as a new finding to diagnose, and still
 # don't "fix" it by raising budgets, which measurement refuted the first time.
-name: CI
+name: iso-builder CI
 
 # Least-privilege default (iso-builder#117): no job here needs to write
 # anything through GITHUB_TOKEN — artifact upload/download uses its own

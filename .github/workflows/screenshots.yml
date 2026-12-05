@@ -10,7 +10,7 @@ name: Screenshots
 on:
   # After a run of a workflow that uploads screenshots finishes on main.
   workflow_run: # zizmor: ignore[dangerous-triggers] runs only for same-repo non-PR runs on main (see the job if); it copies image files from artifacts and never executes them
-    workflows: [media-writer-linux, bootsahi-app-build, WinUI preview, CI]
+    workflows: [media-writer-linux, bootsahi-app-build, WinUI preview, iso-builder CI]
     types: [completed]
     branches: [main]
   schedule:

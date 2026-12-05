@@ -1,0 +1,7 @@
+waivers:
+  - id: acmm:copilot-review-apply
+    satisfied_by: hive
+    reason: >
+      Hive applies review feedback as part of its automated process for this
+      repository. See issue #39. A second workflow would add another write-token
+      trust boundary.
