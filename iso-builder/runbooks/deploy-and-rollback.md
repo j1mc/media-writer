@@ -96,6 +96,13 @@ For up to six attempts, 20 seconds apart, it requires:
   built and `e2e` tested (check 2).
 - `https://relay.tunaos.org/healthz` answers 200 (check 3).
 
+That step in `.github/workflows/iso-builder-ci.yml` still checks
+`https://projectbluefin.io/`, which is the Bluefin website. Because
+`app/wrangler.jsonc` has no custom domain route (#186), a run with
+`ISO_BUILDER_DEPLOY_ENABLED=true` probes the website, not the app, and fails.
+Update `app/wrangler.jsonc`, the `verify production` step, and this section
+together once an owner picks a host.
+
 If that step fails, the deploy is bad or the relay cannot reach GHCR. Read the
 step log and `healthz.json` in it, then roll back. A wrong engine digest means
 users download a different engine than CI tested. That is a rollback, not a
