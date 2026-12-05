@@ -1,0 +1,155 @@
+name: AI fix requested
+
+# Handles `ai-fix-requested` label events on open issues (and manual dispatch
+# for retries). Validates that the target is an open issue carrying the label,
+# checks for duplicate Copilot assignment, and assigns the issue to the Copilot
+# coding agent when `COPILOT_AGENT_TOKEN` is configured.
+#
+# Security boundaries:
+# - Triggers only on `issues` (labeled) and `workflow_dispatch`, so GitHub
+#   always executes the default branch's copy of this file -- never PR code.
+# - Ignores bot-triggered label events so automated issue openers (such as the
+#   Hive dashboard) do not start duplicate coding-agent runs on their own.
+# - Never checks out repository code and never reads, logs, or interpolates
+#   untrusted issue titles or bodies.
+# - Keeps top-level permissions empty and grants only `issues: read` to the
+#   job. When `COPILOT_AGENT_TOKEN` is absent, the run stays read-only, records
+#   the validated request in the step summary, and exits 0 (inert, not red).
+# - When `COPILOT_AGENT_TOKEN` is set, verifies the triggering human holds
+#   `admin` or `write` permission before calling the agent-assignment API.
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Open issue carrying the ai-fix-requested label
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: ai-fix-requested-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  request-fix:
+    name: Validate and dispatch AI fix request
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.state == 'open' &&
+       github.event.label.name == 'ai-fix-requested' &&
+       github.event.sender.type != 'Bot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: read
+    steps:
+      - name: Validate issue and check existing assignment
+        id: validate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "${ISSUE_NUMBER}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid issue number: ${ISSUE_NUMBER}"
+            exit 1
+          fi
+
+          issue_json="$(
+            gh api \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "repos/${REPO}/issues/${ISSUE_NUMBER}"
+          )"
+
+          if jq -e '.pull_request != null' <<<"${issue_json}" >/dev/null; then
+            echo "::error::#${ISSUE_NUMBER} is a pull request, not an issue."
+            exit 1
+          fi
+
+          if [[ "$(jq -r '.state' <<<"${issue_json}")" != "open" ]]; then
+            echo "::error::Issue #${ISSUE_NUMBER} is not open."
+            exit 1
+          fi
+
+          if ! jq -e 'any(.labels[]?; .name == "ai-fix-requested")' <<<"${issue_json}" >/dev/null; then
+            echo "::error::Issue #${ISSUE_NUMBER} does not carry the ai-fix-requested label."
+            exit 1
+          fi
+
+          if jq -e 'any(.assignees[]?; .login == "copilot-swe-agent" or .login == "copilot-swe-agent[bot]")' <<<"${issue_json}" >/dev/null; then
+            echo "already_assigned=true" >> "${GITHUB_OUTPUT}"
+            echo "Issue #${ISSUE_NUMBER} is already assigned to Copilot; no action taken." >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "already_assigned=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Assign issue to Copilot coding agent
+        if: steps.validate.outputs.already_assigned != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SENDER: ${{ github.event.sender.login }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            {
+              echo "Validated AI-fix request for issue #${ISSUE_NUMBER}."
+              echo
+              echo "\`COPILOT_AGENT_TOKEN\` is not configured in this repository, so no Copilot agent assignment was sent. Hive or a maintainer will handle this issue."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          if [[ ! "${SENDER}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
+            echo "::notice::Refusing assignment: triggering actor is not a human collaborator login."
+            echo "Skipped assignment for issue #${ISSUE_NUMBER}: triggering actor is not a human collaborator login." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          permission="$(
+            gh api \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "repos/${REPO}/collaborators/${SENDER}/permission" \
+              --jq '.permission'
+          )"
+
+          if [[ "${permission}" != "admin" && "${permission}" != "write" ]]; then
+            echo "::notice::Refusing assignment: triggering user does not hold write permission."
+            echo "Skipped assignment for issue #${ISSUE_NUMBER}: triggering user does not hold write or admin permission." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          base_branch="${DEFAULT_BRANCH:-main}"
+
+          jq -n \
+            --arg repository "${REPO}" \
+            --arg branch "${base_branch}" \
+            '{
+              assignees: ["copilot-swe-agent[bot]"],
+              agent_assignment: {
+                target_repo: $repository,
+                base_branch: $branch,
+                custom_instructions: "Follow AGENTS.md, keep the change scoped to this issue, and open a pull request for human review without merging."
+              }
+            }' |
+            gh api \
+              --method POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "repos/${REPO}/issues/${ISSUE_NUMBER}/assignees" \
+              --input - >/dev/null
+
+          echo "Assigned issue #${ISSUE_NUMBER} to Copilot against \`${base_branch}\`." >> "${GITHUB_STEP_SUMMARY}"
