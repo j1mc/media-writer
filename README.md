@@ -1,11 +1,7 @@
-# Escape Hatch
+# Bluefin Media Writer
 
 One repository for every way onto Bluefin: an app per operating system, the
 browser ISO builder, and the migration engine.
-
-The former name was Bluefin Media Writer. <!-- brand:keep -->
-The old name described only one of the two modes below. Escape Hatch names no
-distribution, so other distributions can offer the app under the same name.
 
 The apps have two modes:
 

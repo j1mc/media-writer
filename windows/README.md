@@ -49,7 +49,7 @@ has the newest set from `main`.
 ## Get it
 
 **[⬇ Download Bluefin-Media-Writer-Windows-x64.msi](https://github.com/projectbluefin/media-writer/releases/latest/download/Bluefin-Media-Writer-Windows-x64.msi)**
-from the latest [release](https://github.com/projectbluefin/media-writer/releases/latest) of Escape Hatch. Its former name was Bluefin Media Writer.
+from the latest [release](https://github.com/projectbluefin/media-writer/releases/latest) of Bluefin Media Writer.
 The MSI installs the WinUI shell and its engine. The engine downloads the
 boot files during the install, so this one file is enough. The native shell
 does not need WebView2.

@@ -1,4 +1,4 @@
-# Escape Hatch for macOS (Swift package `Bootsahi`) — partially CI-verified
+# Bluefin Media Writer for macOS (Swift package `Bootsahi`) — partially CI-verified
 
 One app, two modes. After the welcome screen the user chooses:
 
