@@ -348,31 +348,6 @@
       }
     },
     {
-      "id": "dakota-nvidia",
-      "name": "Dakota NVIDIA",
-      "description": "Bluefin Dakota unified image (works on NVIDIA and non-NVIDIA hardware).",
-      "emoji": "🐬",
-      "base": "Universal Blue (Fedora, composefs)",
-      "desktop": "gnome",
-      "desktopName": "GNOME",
-      "family": "fedora",
-      "backend": "composefs",
-      "platforms": {
-        "windows-x86_64": {
-          "imageRef": "ghcr.io/projectbluefin/dakota-nvidia:stable",
-          "status": "green",
-          "bootloader": "systemd-boot",
-          "evidence": {
-            "ref": "https://github.com/projectbluefin/dakota/actions",
-            "date": "2026-12-04"
-          }
-        },
-        "linux": {
-          "imageRef": "ghcr.io/projectbluefin/dakota-nvidia:stable"
-        }
-      }
-    },
-    {
       "id": "dakota",
       "name": "Dakota",
       "description": "The next version of Bluefin. Experimental: not fully tested yet.",
@@ -390,6 +365,27 @@
         },
         "linux": {
           "imageRef": "ghcr.io/projectbluefin/dakota:stable"
+        }
+      }
+    },
+    {
+      "id": "dakota-nvidia",
+      "name": "Dakota NVIDIA",
+      "description": "Bluefin Dakota unified image (works on NVIDIA and non-NVIDIA hardware).",
+      "emoji": "🐬",
+      "base": "Universal Blue (Fedora, composefs)",
+      "desktop": "gnome",
+      "desktopName": "GNOME",
+      "family": "fedora",
+      "backend": "composefs",
+      "platforms": {
+        "windows-x86_64": {
+          "imageRef": "ghcr.io/projectbluefin/dakota-nvidia:stable",
+          "status": "experimental",
+          "bootloader": "systemd-boot"
+        },
+        "linux": {
+          "imageRef": "ghcr.io/projectbluefin/dakota-nvidia:stable"
         }
       }
     },
