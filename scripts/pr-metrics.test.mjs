@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import {
   classifyState,
   computePrMetrics,
+  fetchPrs,
   formatMarkdown,
   formatPercent,
   isBotAuthor,
@@ -134,6 +135,37 @@ test("computePrMetrics computes acceptance rate, windowing, median merge time, a
   assert.equal(allTime.acceptanceRate, 0.75);
 });
 
+test("computePrMetrics counts open PRs created before the lookback window", () => {
+  const now = new Date("2026-12-05T00:00:00Z");
+  const sample = [
+    {
+      number: 10,
+      state: "OPEN",
+      createdAt: "2026-10-06T00:00:00Z", // 60 days before now
+      mergedAt: null,
+      closedAt: null,
+      author: { login: "alice", is_bot: false },
+      isDraft: false,
+    },
+    {
+      number: 11,
+      state: "MERGED",
+      createdAt: "2026-10-06T00:00:00Z",
+      mergedAt: "2026-10-06T01:00:00Z", // 60 days before now, excluded from 30d window
+      closedAt: "2026-10-06T01:00:00Z",
+      author: { login: "alice", is_bot: false },
+      isDraft: false,
+    },
+  ];
+
+  const metrics = computePrMetrics(sample, { days: 30, now });
+  assert.equal(metrics.counts.open, 1);
+  assert.equal(metrics.counts.merged, 0);
+  assert.equal(metrics.counts.resolved, 0);
+  assert.equal(metrics.counts.total, 1);
+  assert.equal(metrics.byAuthorType.human.open, 1);
+});
+
 test("computePrMetrics handles empty PR list without NaN", () => {
   const metrics = computePrMetrics([], { days: 30 });
   assert.equal(metrics.counts.total, 0);
@@ -209,4 +241,27 @@ test("CLI reads JSON from stdin with --input -", () => {
   assert.equal(parsed.counts.closedUnmerged, 1);
   assert.equal(parsed.acceptanceRate, 0.5);
   assert.equal(parsed.medianTimeToMergeHours, 1.5);
+});
+
+test("fetchPrs warns when fetched PR count reaches --limit", () => {
+  const twoPrs = JSON.stringify([{ number: 1 }, { number: 2 }]);
+  const warnings = [];
+  const fakeExec = () => twoPrs;
+
+  const atLimit = fetchPrs("org/repo", 2, {
+    exec: fakeExec,
+    warn: (msg) => warnings.push(msg),
+  });
+  assert.equal(atLimit.length, 2);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /--limit/);
+  assert.match(warnings[0], /\b2\b/);
+
+  warnings.length = 0;
+  const belowLimit = fetchPrs("org/repo", 3, {
+    exec: fakeExec,
+    warn: (msg) => warnings.push(msg),
+  });
+  assert.equal(belowLimit.length, 2);
+  assert.equal(warnings.length, 0);
 });

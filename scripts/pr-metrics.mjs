@@ -31,7 +31,7 @@ const USAGE = `Usage: node scripts/pr-metrics.mjs [options]
 
 Options:
   --repo <owner/name>      GitHub repository to query (default: GITHUB_REPOSITORY or current gh repo)
-  --days <n>               Lookback window in days; 0 disables date filtering (default: 30)
+  --days <n>               Lookback window in days for resolved PRs; 0 disables date filtering (default: 30)
   --limit <n>              Maximum PRs to fetch from GitHub (default: 200)
   --input <path|->         Read PR JSON array from a file or stdin ("-") instead of calling gh
   --format <markdown|json> Output format (default: markdown)
@@ -143,12 +143,12 @@ export function computePrMetrics(prs, options = {}) {
   for (const pr of prs) {
     if (!pr || typeof pr !== "object") continue;
 
-    if (cutoffMs !== null) {
+    const kind = classifyState(pr);
+    if (cutoffMs !== null && kind !== "open") {
       const refTime = parseTimestamp(pr.mergedAt ?? pr.closedAt ?? pr.createdAt);
       if (refTime === null || refTime < cutoffMs) continue;
     }
 
-    const kind = classifyState(pr);
     const bucket = isBotAuthor(pr.author) ? byAuthorType.bot : byAuthorType.human;
 
     counts.total += 1;
@@ -225,7 +225,7 @@ export function formatMarkdown(metrics) {
     `| Merged PRs | ${counts.merged} |`,
     `| Closed without merge | ${counts.closedUnmerged} |`,
     `| Open PRs | ${counts.open} (${counts.draft} draft) |`,
-    `| Total in window | ${counts.total} |`,
+    `| Total PRs | ${counts.total} |`,
     `| Median time to merge | ${medianText} |`,
     "",
     "## Breakdown by author type",
@@ -302,7 +302,11 @@ export function parseArgs(argv) {
   return opts;
 }
 
-function fetchPrs(repo, limit) {
+export function fetchPrs(
+  repo,
+  limit,
+  { exec = execFileSync, warn = console.error } = {},
+) {
   const args = [
     "pr",
     "list",
@@ -316,11 +320,17 @@ function fetchPrs(repo, limit) {
   if (repo) {
     args.push("--repo", repo);
   }
-  const output = execFileSync("gh", args, {
+  const output = exec("gh", args, {
     encoding: "utf8",
     maxBuffer: 20 * 1024 * 1024,
   });
-  return JSON.parse(output);
+  const prs = JSON.parse(output);
+  if (Array.isArray(prs) && prs.length >= limit) {
+    warn(
+      `warning: fetched ${prs.length} PRs (= --limit); older open or resolved PRs may be missing. Raise --limit.`,
+    );
+  }
+  return prs;
 }
 
 export function main(argv = process.argv.slice(2)) {

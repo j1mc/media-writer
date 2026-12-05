@@ -20,6 +20,7 @@ The apps have two modes:
 | [`helper/`](helper/) | `tunaos-media-helper`: catalog, drives, `medium`, `write` (JSON Lines, [`PROTOCOL.md`](helper/PROTOCOL.md)) | Apache-2.0 |
 | [`catalog/`](catalog/) | Shared Migrate catalog and its offer gate | Apache-2.0 |
 | [`brand/`](brand/) | Product name, app ID, link scheme, icons and links in one file, and the script that applies them | Apache-2.0 |
+| [`scripts/`](scripts/) | Repository tools; `pr-metrics.mjs` reports the pull-request acceptance rate and median time to merge | Apache-2.0 |
 
 Two engines stay in their own repositories, pinned by version:
 [tacklebox](https://github.com/tuna-os/tacklebox) (`write-medium` and the ISO
