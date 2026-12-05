@@ -1,0 +1,96 @@
+# Machine-readable structural gates and autonomous-agent boundaries.
+# Mirrors repository rules in AGENTS.md, subtree AGENTS.md files, and CI gates.
+version: 1
+
+default_branch: main
+merge_strategy: merge_queue
+
+instruction_hierarchy:
+  root: AGENTS.md
+  subtree_overrides:
+    - path: windows/**
+      instructions: windows/AGENTS.md
+    - path: macos/**
+      instructions: macos/AGENTS.md
+    - path: iso-builder/**
+      instructions: iso-builder/AGENTS.md
+    - path: bootc-migrate/**
+      instructions: bootc-migrate/AGENTS.md
+
+autonomous_scope:
+  allowed_operations:
+    - open_pull_request_to_default_branch
+    - edit_application_code_and_tests
+    - update_documentation_within_ste_budget
+    - run_hosted_ci_checks
+  notes:
+    - Use hosted GitHub runners first; require evidence before using non-hosted hardware.
+    - Mark claims as proven, unproven, or not run; a proven claim requires a run ID and inspected screenshots when UI is involved.
+
+human_approval_required:
+  publish_and_release:
+    description: Explicit owner approval is required for every publish or release request.
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/windows-release.yml
+      - .github/workflows/windows-winget-publish.yml
+      - .github/workflows/bootc-migrate-release.yml
+  security_and_privileged_configs:
+    description: Privileged system configs, signing configs, container build definitions, and CI workflow changes require human review.
+    paths:
+      - .github/workflows/**
+      - .github/workflows/actions.lock
+      - "**/Containerfile*"
+      - "**/Dockerfile*"
+      - "**/sudoers*"
+      - "**/polkit*/**"
+      - "**/*.rules"
+      - "**/sshd_config*"
+      - "**/ssh/**"
+      - "**/cosign*"
+  external_actions:
+    - modify_secrets_environments_or_signing_keys
+    - change_package_or_repository_visibility
+    - post_to_other_organizations
+
+prohibited_actions:
+  - id: no_check_bypass
+    rule: Never bypass required CI checks, force-push, push to another agent's branch, or bypass the merge queue.
+  - id: no_ste_budget_increase
+    rule: Never raise any .ste-budget file; root .ste-budget is 0.
+    paths:
+      - .ste-budget
+      - "**/.ste-budget"
+  - id: no_manual_screenshots_branch_edits
+    rule: Do not edit the screenshots branch by hand; .github/workflows/screenshots.yml maintains it.
+  - id: no_unverified_catalog_promotions
+    rule: Never mark an image status green (Windows) or verified true (macOS) in catalog/catalog.json without linked passing evidence runs.
+    paths:
+      - catalog/catalog.json
+  - id: no_committed_wasm_binaries
+    rule: Never commit rebuilt WebAssembly artifacts under iso-builder/app/; CI builds them from the pinned engine.
+    paths:
+      - iso-builder/app/**/*.wasm
+  - id: no_unguarded_brand_hardcoding
+    rule: Never hard-code guarded brand fields outside the brand/apply.py surface; edit brand/brand.json and run brand/apply.py.
+    paths:
+      - brand/brand.json
+      - brand/apply.py
+
+structural_gates:
+  - id: brand_surface
+    workflow: .github/workflows/brand.yml
+    command: python3 brand/apply.py --check && python3 -m pytest -q brand
+    description: Ensures brand/brand.json is applied across the brand surface and no guarded values leak outside it.
+  - id: prose_ste_budget
+    workflow: .github/workflows/ste.yml
+    description: Enforces Simplified Technical English (ASD-STE100) budgets per repository tree on Markdown changes.
+  - id: workflow_lint
+    workflow: .github/workflows/actionlint.yml
+    description: Lints GitHub Actions workflows on pull requests.
+  - id: actions_security
+    workflow: .github/workflows/actions-security.yml
+    description: Verifies pinned action lockfile (.github/workflows/actions.lock) and security checks.
+  - id: catalog_offer_gate
+    script: catalog/scripts/validate-catalog.py
+    description: Validates catalog/catalog.json schema, ordering, and evidence requirements for offered images.
