@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -439,9 +443,10 @@ func TestLinuxRoomPolicyFitsTheWindowsCommandLine(t *testing.T) {
 	}
 }
 
-// Stage 3 copies the /boot of root.disk block for block, and that /boot is
-// 2 GiB: a 1 GiB room refused the copy (E2E run 47524509890). A receipt of
-// the old 1 GiB room does not validate, so stage 3 is never armed for it.
+// Stage 3 copies the /boot of root.disk block for block, and fisherman's
+// LayoutGRUB2 makes that /boot 2 GiB (fisherman/fisherman/internal/disk/layout.go):
+// a 1 GiB room refused the copy (E2E run 47524509890). A receipt of the old
+// 1 GiB room does not validate, so stage 3 is never armed for it.
 func TestLinuxRoomBootHoldsTheRootDiskBoot(t *testing.T) {
 	if linuxRoomBootBytes < 2*testGiB {
 		t.Fatalf("the /boot room is %d bytes, smaller than the 2 GiB /boot of root.disk", linuxRoomBootBytes)
@@ -450,5 +455,150 @@ func TestLinuxRoomBootHoldsTheRootDiskBoot(t *testing.T) {
 	old.BootSizeBytes = testGiB
 	if err := old.validate(); err == nil {
 		t.Fatal("a 1 GiB /boot room validated")
+	}
+}
+
+// Verify directly against the pinned fisherman submodule that linuxRoomBootBytes
+// can hold the /boot partition LayoutGRUB2 creates inside root.disk.
+func TestLinuxRoomBootMatchesFishermanLayout(t *testing.T) {
+	layoutPath := filepath.Join("..", "fisherman", "fisherman", "internal", "disk", "layout.go")
+	if _, err := os.Stat(layoutPath); os.IsNotExist(err) {
+		t.Skip("fisherman submodule is not checked out")
+	} else if err != nil {
+		t.Fatalf("stat %s: %v", layoutPath, err)
+	}
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, layoutPath, nil, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", layoutPath, err)
+	}
+
+	sizeSpec, ok := findFishermanGRUB2BootSize(file)
+	if !ok {
+		t.Fatalf("could not find LayoutGRUB2 RoleBoot partition size in %s", layoutPath)
+	}
+	bootBytes, err := parseFishermanSizeBytes(sizeSpec)
+	if err != nil {
+		t.Fatalf("parse fisherman /boot size %q: %v", sizeSpec, err)
+	}
+	if linuxRoomBootBytes < bootBytes {
+		t.Fatalf("linuxRoomBootBytes (%d) is smaller than fisherman LayoutGRUB2 /boot (%q = %d bytes)",
+			linuxRoomBootBytes, sizeSpec, bootBytes)
+	}
+}
+
+func findFishermanGRUB2BootSize(file *ast.File) (string, bool) {
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "LayoutPartitions" || fn.Body == nil {
+			continue
+		}
+		var found string
+		var okFound bool
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if okFound {
+				return false
+			}
+			cc, ok := n.(*ast.CaseClause)
+			if !ok || !caseMatchesIdent(cc, "LayoutGRUB2") {
+				return true
+			}
+			for _, stmt := range cc.Body {
+				ret, ok := stmt.(*ast.ReturnStmt)
+				if !ok || len(ret.Results) == 0 {
+					continue
+				}
+				sliceLit, ok := ret.Results[0].(*ast.CompositeLit)
+				if !ok {
+					continue
+				}
+				for _, elt := range sliceLit.Elts {
+					specLit, ok := elt.(*ast.CompositeLit)
+					if !ok {
+						continue
+					}
+					if size, ok := extractRoleBootSize(specLit); ok {
+						found = size
+						okFound = true
+						return false
+					}
+				}
+			}
+			return false
+		})
+		return found, okFound
+	}
+	return "", false
+}
+
+func caseMatchesIdent(cc *ast.CaseClause, name string) bool {
+	for _, expr := range cc.List {
+		if id, ok := expr.(*ast.Ident); ok && id.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func extractRoleBootSize(spec *ast.CompositeLit) (string, bool) {
+	isBoot := false
+	var sizeExpr ast.Expr
+	hasKeyed := false
+	for _, elt := range spec.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		hasKeyed = true
+		key, ok := kv.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		switch key.Name {
+		case "Role":
+			if id, ok := kv.Value.(*ast.Ident); ok && id.Name == "RoleBoot" {
+				isBoot = true
+			}
+		case "Size":
+			sizeExpr = kv.Value
+		}
+	}
+	if !hasKeyed && len(spec.Elts) == 5 {
+		if id, ok := spec.Elts[1].(*ast.Ident); ok && id.Name == "RoleBoot" {
+			isBoot = true
+			sizeExpr = spec.Elts[4]
+		}
+	}
+	if !isBoot {
+		return "", false
+	}
+	lit, ok := sizeExpr.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	size, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return "", false
+	}
+	return size, true
+}
+
+func parseFishermanSizeBytes(s string) (uint64, error) {
+	switch {
+	case strings.HasSuffix(s, "GiB"):
+		n, err := strconv.ParseUint(strings.TrimSuffix(s, "GiB"), 10, 64)
+		if err != nil || n == 0 {
+			return 0, errors.New("invalid GiB size")
+		}
+		return n << 30, nil
+	case strings.HasSuffix(s, "MiB"):
+		n, err := strconv.ParseUint(strings.TrimSuffix(s, "MiB"), 10, 64)
+		if err != nil || n == 0 {
+			return 0, errors.New("invalid MiB size")
+		}
+		return n << 20, nil
+	default:
+		return 0, errors.New("unsupported size unit")
 	}
 }

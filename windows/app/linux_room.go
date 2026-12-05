@@ -48,8 +48,9 @@ const (
 	// linuxRoomPartitionType is the GPT "Linux filesystem data" type GUID.
 	linuxRoomPartitionType = "0fc63daf-8483-4772-8e79-3d69d8477de4"
 	// linuxRoomBootBytes is 2 GiB because stage 3 copies the /boot of
-	// root.disk block for block, and the deployer makes that /boot 2 GiB:
-	// a 1 GiB room refused with "the source does not fit" (E2E run
+	// root.disk block for block, and the pinned fisherman submodule creates a
+	// 2 GiB /boot for LayoutGRUB2 (fisherman/fisherman/internal/disk/layout.go,
+	// RoleBoot): a 1 GiB room refused with "the source does not fit" (E2E run
 	// 47524509890, yellowfin). The room is made before root.disk exists, so
 	// the size cannot be measured here; stage 3 still refuses a /boot that
 	// does not fit before it writes anything.
