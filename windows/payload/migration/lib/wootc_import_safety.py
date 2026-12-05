@@ -969,8 +969,10 @@ def wallpapers(home, slurp, desktop):
         try:
             with source_file(source_dir / file) as stream:
                 size = os.fstat(stream.fileno()).st_size
-                head = stream.read(8)
-            if not head.startswith(WALLPAPER_TYPES[Path(file).suffix]):
+                head = stream.read(12)
+            if not head.startswith(WALLPAPER_TYPES[Path(file).suffix]) or (
+                file.endswith('.webp') and head[8:12] != b'WEBP'
+            ):
                 result['skipped'].append({'path': file, 'reason': 'content does not match the extension'})
                 continue
             if total + size > WALLPAPER_MAX_BYTES:

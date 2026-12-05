@@ -27,6 +27,8 @@ spec.loader.exec_module(safety)
 
 JPEG = b'\xff\xd8\xff\xe0'
 PNG = b'\x89PNG\r\n\x1a\n'
+WEBP = b'RIFF\x18\x00\x00\x00WEBPVP8 '
+WAV = b'RIFF\x18\x00\x00\x00WAVEfmt '
 
 
 class LookWallpapers(unittest.TestCase):
@@ -89,15 +91,18 @@ class LookWallpapers(unittest.TestCase):
         (self.base / 'secret.jpg').write_bytes(JPEG + b'secret')
         (self.slurp / 'wallpapers' / 'link-0123456789ab.jpg').symlink_to(self.base / 'secret.jpg')
         self.bundle([('fake-0123456789ab.png', b'MZ not an image', 'Fake'),
+                     ('wav-0123456789ab.webp', WAV, 'Wav'),
+                     ('short-0123456789ab.webp', b'RIFF\x00\x00\x00\x00', 'Short'),
+                     ('real-0123456789ab.webp', WEBP, 'Real WebP'),
                      ('ok-0123456789ab.jpg', JPEG + b'ok', 'Ok')],
                     extra=[{'file': '../secret.jpg', 'name': 'x'}, {'file': '.hidden.jpg', 'name': 'x'},
                            {'file': 'run.sh', 'name': 'x'}, {'file': 'link-0123456789ab.jpg', 'name': 'x'},
                            {'file': 42}, 'not-an-object'])
         result = safety.wallpapers(self.home, self.slurp, 'gnome')
         placed = sorted(p.name for p in (self.home_path / safety.GNOME_WALLPAPER_DIR).iterdir())
-        self.assertEqual(placed, ['ok-0123456789ab.jpg'])
-        self.assertEqual(len(self.listed()), 1)
-        self.assertEqual(len(result['skipped']), 4, result)
+        self.assertEqual(placed, ['ok-0123456789ab.jpg', 'real-0123456789ab.webp'])
+        self.assertEqual(len(self.listed()), 2)
+        self.assertEqual(len(result['skipped']), 6, result)
         self.assertEqual(len(result['failed']), 1, result)  # the symlinked source
 
     def test_a_linked_destination_folder_is_refused(self):
