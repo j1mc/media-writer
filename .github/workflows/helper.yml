@@ -15,13 +15,7 @@ name: media-writer-helper
 
 on:
   pull_request:
-    paths:
-      - helper/**
-      # safedrives (go.mod replace), the tacklebox pin to match, the catalog source
-      - iso-builder/safedrives/**
-      - iso-builder/native/go.mod
-      - iso-builder/app/public/**
-      - .github/workflows/helper.yml
+  merge_group:
   push:
     branches: [main]
     paths:
@@ -50,8 +44,50 @@ defaults:
     working-directory: helper
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - id: filter
+        name: Check changed paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          run=false
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "merge_group" ]; then
+            changed="$(git -c core.quotePath=false diff --name-only HEAD^1 HEAD)"
+            if [ -n "$changed" ]; then
+              while IFS= read -r path; do
+                case "$path" in
+                  # safedrives (go.mod replace), the tacklebox pin to match, the catalog source
+                  helper/*|iso-builder/safedrives/*|iso-builder/native/go.mod|iso-builder/app/public/*|.github/workflows/helper.yml)
+                    run=true
+                    break
+                    ;;
+                esac
+              done <<< "$changed"
+            fi
+          else
+            run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "run=$run"
+
   test:
     name: test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -117,6 +153,8 @@ jobs:
 
   cross:
     name: build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -158,7 +196,8 @@ jobs:
 
   engine-smoke:
     name: real ISO build (${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch' && inputs.engine_smoke
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && github.event_name == 'workflow_dispatch' && inputs.engine_smoke
     strategy:
       fail-fast: false
       matrix:
@@ -229,3 +268,28 @@ jobs:
             ${{ runner.temp }}/done.json
             ${{ runner.temp }}/write.json
           if-no-files-found: ignore
+
+  # Sentinel job for branch protection — reports on every PR and merge_group.
+  # Accepts 'skipped' so PRs outside helper's paths stay green without running
+  # the full build/test matrix.
+  helper-required:
+    if: always()
+    needs: [changes, test, cross, engine-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No checkout here, so the workflow default (helper) does not exist
+    # and the runner cannot start bash in it.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Check all jobs succeeded
+        env:
+          NEEDS: ${{ toJson(needs) }}
+        run: |
+          set -euo pipefail
+          FAILED=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result | IN("success","skipped") | not) | .key')
+          if [ -n "$FAILED" ]; then
+            echo "The following jobs did not succeed: $FAILED"
+            exit 1
+          fi
