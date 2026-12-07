@@ -67,6 +67,57 @@ class NativeReturnObserverTests(unittest.TestCase):
             self.assertNotIn('reconnect', events)
             self.assertFalse(any(e.startswith('channel_lost:') for e in events), events)
 
+    def test_observed_succeeds_even_when_poll_emits_stderr_noise(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            res = run_bash("""
+                past_deadline() {
+                    local n=0
+                    [ -f "$STATE_DIR/ticks" ] && n=$(cat "$STATE_DIR/ticks")
+                    n=$((n + 1))
+                    echo "$n" > "$STATE_DIR/ticks"
+                    [ "$n" -gt 2 ]
+                }
+                qga_powershell() {
+                    printf 'WARNING: PowerShell profile noise\\r\\n' >&2
+                    printf 'observed\\r\\n'
+                    return 0
+                }
+                native_proof_observe_return installed-boot-summary windows-return
+            """, d)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual((d / 'ticks').read_text().strip(), '1')
+            self.assertTrue((d / 'proof/installed-boot-summary.uia.json').is_file())
+            self.assertTrue((d / 'proof/windows-current-observation.json').is_file())
+            events = (d / 'events').read_text().splitlines()
+            self.assertNotIn('fail', events)
+            self.assertFalse(any(e.startswith('channel_lost:') for e in events), events)
+
+    def test_guest_return_error_detected_even_with_stderr_noise(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            res = run_bash("""
+                past_deadline() {
+                    local n=0
+                    [ -f "$STATE_DIR/ticks" ] && n=$(cat "$STATE_DIR/ticks")
+                    n=$((n + 1))
+                    echo "$n" > "$STATE_DIR/ticks"
+                    [ "$n" -gt 2 ]
+                }
+                qga_powershell() {
+                    printf 'WARNING: container runtime stderr\\n' >&2
+                    printf 'error:observer crashed\\r\\n'
+                    return 0
+                }
+                native_proof_observe_return installed-boot-summary windows-return
+            """, d)
+            self.assertEqual(res.returncode, 1, res.stderr)
+            self.assertEqual((d / 'ticks').read_text().strip(), '1')
+            self.assertIn('observer crashed', res.stderr)
+            events = (d / 'events').read_text().splitlines()
+            self.assertIn('fail', events)
+            self.assertNotIn('reconnect', events)
+
     def test_qga_transport_loss_runs_reconnect_and_classifies_channel_lost(self):
         """Nightly 47755423090: QEMU exited mid-poll; QGA failed with exit 42."""
         with tempfile.TemporaryDirectory() as tmp:
