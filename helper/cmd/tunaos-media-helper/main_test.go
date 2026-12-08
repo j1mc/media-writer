@@ -53,6 +53,31 @@ func fakeWriteMedium() int {
 		return 2
 	}
 	out := args[2]
+	got := map[string]string{}
+	for i := 3; i < len(args); i++ {
+		switch args[i] {
+		case "--insecure-skip-verify":
+			fmt.Fprintln(os.Stderr, "Error: verification was skipped")
+			return 4
+		case "--trust-root", "--identity-regexp", "--source-repository", "--source-ref", "--layout-name":
+			if i+1 >= len(args) {
+				fmt.Fprintf(os.Stderr, "Error: %s has no value\n", args[i])
+				return 4
+			}
+			got[args[i]] = args[i+1]
+			i++
+		}
+	}
+	for _, f := range []string{"--trust-root", "--identity-regexp", "--source-repository", "--source-ref"} {
+		if got[f] == "" {
+			fmt.Fprintf(os.Stderr, "Error: missing %s\n", f)
+			return 4
+		}
+	}
+	if b, err := os.ReadFile(got["--trust-root"]); err != nil || len(b) == 0 {
+		fmt.Fprintf(os.Stderr, "Error: unreadable trust root %s: %v\n", got["--trust-root"], err)
+		return 4
+	}
 	payload := []byte("CELL")
 	sum := sha256.Sum256(payload)
 	fmt.Fprintf(os.Stderr, "\r100%% (%d / %d MiB)\n", 1, 1)
@@ -255,6 +280,39 @@ func TestBuildRequestWithCellStagesInsteadOfBuilding(t *testing.T) {
 	}
 	if _, err := os.Stat(seen); !os.IsNotExist(err) {
 		t.Fatal("cell request reached the ISO builder")
+	}
+}
+
+func TestMediumAndBuildRequestRefuseUntrustedCellRepository(t *testing.T) {
+	fakeWriteMediumExe(t)
+	seen := fakeEngine(t)
+	dir := t.TempDir()
+	untrusted := "ghcr.io/someone/brussels-installer:latest"
+
+	mediumOut := filepath.Join(dir, "medium.img")
+	code, evs := call(t, "medium", "--cell", untrusted, "--out", mediumOut)
+	if code != protocol.ExitFailure || last(evs)["event"] != "error" || last(evs)["kind"] != string(protocol.KindVerifyMismatch) {
+		t.Fatalf("medium: %d %v", code, evs)
+	}
+	if _, err := os.Stat(mediumOut); !os.IsNotExist(err) {
+		t.Fatal("untrusted medium wrote output")
+	}
+
+	reqPath := filepath.Join(dir, "build-request.json")
+	withUntrustedCell := `{"schemaVersion":1,"kind":"build-request","customImage":true,"image":"ghcr.io/tuna-os/flounder:xfce","registry":"https://relay.tunaos.org","options":{"label":"TUNAOS","packages":[],"flatpaks":[],"extraRun":[],"outputFilename":"x.iso"},"catalogVersion":"","cell":"` + untrusted + `"}`
+	if err := os.WriteFile(reqPath, []byte(withUntrustedCell), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	buildOut := filepath.Join(dir, "build.img")
+	code, evs = call(t, "build", "--request", reqPath, "--out", buildOut, "--workdir", dir, "--base-url", offline)
+	if code != protocol.ExitFailure || last(evs)["event"] != "error" || last(evs)["kind"] != string(protocol.KindVerifyMismatch) {
+		t.Fatalf("build: %d %v", code, evs)
+	}
+	if _, err := os.Stat(buildOut); !os.IsNotExist(err) {
+		t.Fatal("untrusted build-request wrote output")
+	}
+	if _, err := os.Stat(seen); !os.IsNotExist(err) {
+		t.Fatal("untrusted cell request reached the ISO builder")
 	}
 }
 
