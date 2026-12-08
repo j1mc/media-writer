@@ -8,6 +8,9 @@ name: media-writer-helper
 #          with and without the testdevices tag (file-backed write/verify).
 #          Per-OS files (drive enumeration, raw-disk open) only compile on
 #          their own OS, so a single Linux job would never see them.
+# medium-ghcr — helper + write-medium at the pin verify and stage a published
+#          installer image (keyless Sigstore signature + qualification receipt)
+#          from GHCR end to end.
 # cross  — helper + engine for every shipped platform, uploaded as
 #          tunaos-media-helper-<os>-<arch>.
 # engine-vulncheck — govulncheck of pinned tacklebox cmd/purebuild for Linux,
@@ -17,9 +20,9 @@ name: media-writer-helper
 # engine-smoke (dispatch only, engine_smoke=true) — a real ISO build of the
 #          smallest catalog desktop with the shipped binaries on each OS.
 #
-# On a schedule run, test, cross and engine-vulncheck all run, so a green
-# scheduled run really means main is green (ci-alert closes its alert issue
-# on success). engine-smoke stays dispatch-only.
+# On a schedule run, test, medium-ghcr, cross and engine-vulncheck all run, so
+# a green scheduled run really means main is green (ci-alert closes its alert
+# issue on success). engine-smoke stays dispatch-only.
 
 on:
   pull_request:
@@ -160,6 +163,72 @@ jobs:
             echo "### helper on $RUNNER_OS"
             echo '```'
             cat "$RUNNER_TEMP/version.json" "$RUNNER_TEMP/drives.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The shipped `medium` path end to end: the helper and write-medium at the
+  # pin fetch a published installer image from GHCR, check its keyless
+  # signature and qualification receipt, and stage it. The pinned digest must
+  # name a published image that carries both; a new cell needs its
+  # attestation (tuna-os/tunaOS publishes it with image-installer.yml).
+  medium-ghcr:
+    name: medium (Brussels installer from GHCR)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CELL: ghcr.io/tuna-os/brussels-installer@sha256:7283c41bc751cc385f0887e9efe9924470b3cd70707c164212698df369548507
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: helper/go.mod
+          cache-dependency-path: helper/go.sum
+
+      - name: build the helper and write-medium at the pin
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"; mkdir -p "$bin"
+          CGO_ENABLED=0 go build -trimpath -o "$bin/tunaos-media-helper" ./cmd/tunaos-media-helper
+          version="$(go list -m -f '{{.Version}}' github.com/tuna-os/tacklebox)"
+          rev="$version"
+          if [[ "$version" =~ [.-][0-9]{14}-([0-9a-f]{12})$ ]]; then
+            rev="${BASH_REMATCH[1]}"
+          fi
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/tuna-os/tacklebox.git "$RUNNER_TEMP/tacklebox"
+          git -C "$RUNNER_TEMP/tacklebox" checkout --quiet "$rev"
+          go run ./cmd/build-engine -pkg ./cmd/tacklebox -mod "$RUNNER_TEMP/tacklebox" -shim=false \
+            -o "$bin/tunaos-media-write-medium"
+
+      - name: medium stages a verified image
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/stage"; mkdir -p "$out"
+          if TUNAOS_MEDIA_WRITE_MEDIUM="$RUNNER_TEMP/bin/tunaos-media-write-medium" \
+            "$RUNNER_TEMP/bin/tunaos-media-helper" medium --cell "$CELL" --out "$out/brussels.img" \
+            > "$RUNNER_TEMP/events.jsonl"; then
+            rc=0
+          else
+            rc=$?
+          fi
+          awk '!/"event":"progress"/' "$RUNNER_TEMP/events.jsonl"
+          if [ "$rc" != 0 ]; then
+            echo "::error::medium exited $rc"
+            exit 1
+          fi
+          done_ev="$(jq -c 'select(.event == "done")' "$RUNNER_TEMP/events.jsonl")"
+          jq -e '.verified == true and .bytes > 0' <<<"$done_ev"
+          jq -e --arg m "${CELL#*@}" '.manifest == $m' <<<"$done_ev"
+          sum="$(sha256sum "$out/brussels.img" | cut -d' ' -f1)"
+          jq -e --arg s "$sum" '.sha256 == $s or .sha256 == ("sha256:" + $s)' <<<"$done_ev"
+          {
+            echo "### medium: $CELL"
+            echo '```'
+            echo "$done_ev"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -335,7 +404,7 @@ jobs:
   # the full build/test matrix.
   helper-required:
     if: always()
-    needs: [changes, test, cross, engine-vulncheck, engine-smoke]
+    needs: [changes, test, medium-ghcr, cross, engine-vulncheck, engine-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # No checkout here, so the workflow default (helper) does not exist
