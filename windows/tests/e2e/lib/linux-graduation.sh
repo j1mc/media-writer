@@ -181,17 +181,20 @@ PY
         product_fail "Replace Windows: after the refused uninstall the partitions or their receipt are not all there"
     fi
 
-    # 6. A plain uninstall (no -remove-partition) would delete the boot entry
-    #    and EFI\wootc that start this Linux. It must refuse the same way and
-    #    leave both in place, so Linux still starts.
-    step "Replace Windows: a plain uninstall must not stop Linux from starting..."
-    # shellcheck disable=SC2016  # PowerShell variables
-    out=$(WOOTC_QGA_CALL_TIMEOUT=900 qga_powershell '& cmd.exe /d /c "C:\wootc\wootc.exe uninstall 2>&1"; Write-Output "EXIT=$LASTEXITCODE"' 2>&1 || true)
-    printf '%s\n' "$out" | tail -4 | sed 's/^/    uninstall: /'
-    if ! printf '%s' "$out" | tr -d '\r' | grep -qx 'EXIT=3'; then
-        product_fail "Replace Windows: a plain uninstall did not refuse while Linux runs from the space (exit 3)"
-        return 0
-    fi
+    # 6. Any uninstall that does not give the space back (a plain uninstall, or
+    #    -remove-linux without -remove-partition) would delete the boot entry
+    #    and EFI\wootc while leaving the partitions full. Both must refuse with
+    #    exit 3 and leave the boot entry and native kernel in place.
+    step "Replace Windows: an uninstall without -remove-partition must not stop Linux from starting..."
+    for un_cmd in 'C:\wootc\wootc.exe uninstall' 'C:\wootc\wootc.exe uninstall -remove-linux'; do
+        # shellcheck disable=SC2016  # PowerShell variables
+        out=$(WOOTC_QGA_CALL_TIMEOUT=900 qga_powershell '& cmd.exe /d /c "'"$un_cmd"' 2>&1"; Write-Output "EXIT=$LASTEXITCODE"' 2>&1 || true)
+        printf '%s\n' "$out" | tail -4 | sed 's/^/    uninstall: /'
+        if ! printf '%s' "$out" | tr -d '\r' | grep -qx 'EXIT=3'; then
+            product_fail "Replace Windows: '$un_cmd' did not refuse while Linux runs from the space (exit 3)"
+            return 0
+        fi
+    done
     # shellcheck disable=SC2016  # PowerShell variables
     out=$(qga_powershell '$fw = (& bcdedit.exe /enum firmware | Out-String)
 $guid = "'"$guid"'"

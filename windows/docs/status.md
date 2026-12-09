@@ -145,7 +145,8 @@ first supported system is ostree on xfs. The move refuses composefs (no `/boot`)
 - Every uninstall refuses with exit code 3 while the record says
   "graduated", also one without `-remove-partition`. A plain uninstall would
   delete the boot entry and `EFI\wootc`, so Linux would no longer start.
-  `-remove-linux` is the explicit choice to delete Linux.
+  `-remove-partition -remove-linux` is the explicit choice to delete Linux with
+  the space.
 - Status: unproven. The Go tests run the copy and every refusal on files. The
   bats and Python tests run the boot and menu parts. No
   `windows-e2e` cell has run it.

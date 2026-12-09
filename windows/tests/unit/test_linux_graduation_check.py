@@ -65,7 +65,7 @@ class GraduationCheckTests(unittest.TestCase):
             self.assertEqual(check.main(['x', 'native', str(obs), str(r), str(room)]), 3)
             self.assertEqual(check.main(['x']), 2)
 
-    def _run_plain_uninstall_step(self, guid, uninstall_exit, entry_present, native_present):
+    def _run_plain_uninstall_step(self, guid, uninstall_exit, entry_present, native_present, remove_linux_exit=3):
         obs_lines = ''.join('%s=%s\n' % kv for kv in GOOD.items())
         room_json = json.dumps(ROOM)
         kept_json = json.dumps({'receipt': True, 'partitions': [{'guid': BOOT}, {'guid': ROOTP}]})
@@ -117,6 +117,7 @@ qga_powershell() {{
         *"wootc.exe graduate"*) echo "graduation armed" ;;
         *"enum {{fwbootmgr}}"*) echo "bootsequence {bootseq_guid}" ;;
         *"uninstall -remove-partition"*) echo "uninstall: refused" ;;
+        *"wootc.exe uninstall -remove-linux 2>&1"*) echo "uninstall: refused"; echo "EXIT={remove_linux_exit}" ;;
         *"wootc.exe uninstall 2>&1"*) echo "uninstall: refused"; echo "EXIT={uninstall_exit}" ;;
         *"native-vmlinuz"*)
             case "$1" in
@@ -156,6 +157,8 @@ linux_graduation_check "{guid}" "C:" ":"
         for bad_args in (
             (good_guid, 0, True, True),
             (good_guid, 1, True, True),
+            (good_guid, 3, True, True, 0),
+            (good_guid, 3, True, True, 1),
             ('', 3, True, True),
             (good_guid, 3, False, True),
             (good_guid, 3, True, False),
