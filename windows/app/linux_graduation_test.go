@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,5 +163,77 @@ func TestHeadlessGraduateArmsAndReports(t *testing.T) {
 	}
 	if code := headlessGraduate([]string{"-no-such-flag"}); code != 2 {
 		t.Fatalf("a bad flag exited %d", code)
+	}
+}
+
+// After the move, a plain uninstall would delete the boot entry and
+// EFI\wootc that start Linux. Every uninstall refuses unless the person
+// chose to remove Linux.
+func TestEveryUninstallRefusesWhileLinuxRunsFromTheRoom(t *testing.T) {
+	room := testLinuxRoomReceipt()
+	read := func() (LinuxRoomReceipt, error) { return room, nil }
+	graduated := func(r LinuxRoomReceipt) error {
+		return linuxRoomGiveBackCheck(r, testGraduationRecord("graduated"), nil, true, false)
+	}
+	if err := guardLinuxInRoom(read, graduated, false); !errors.Is(err, ErrLinuxInRoom) {
+		t.Fatalf("a plain uninstall over a graduated room was not refused: %v", err)
+	}
+	if err := guardLinuxInRoom(read, graduated, true); err != nil {
+		t.Fatalf("the choice to remove Linux was refused: %v", err)
+	}
+	failed := func(r LinuxRoomReceipt) error {
+		return linuxRoomGiveBackCheck(r, testGraduationRecord("failed"), nil, true, false)
+	}
+	if err := guardLinuxInRoom(read, failed, false); err != nil {
+		t.Fatalf("a room without Linux in it blocked uninstall: %v", err)
+	}
+	none := func() (LinuxRoomReceipt, error) { return LinuxRoomReceipt{}, os.ErrNotExist }
+	if err := guardLinuxInRoom(none, graduated, false); err != nil {
+		t.Fatalf("a PC without a room blocked uninstall: %v", err)
+	}
+	unsafe := func() (LinuxRoomReceipt, error) { return LinuxRoomReceipt{}, errors.New("not a regular file") }
+	if err := guardLinuxInRoom(unsafe, graduated, false); err == nil || errors.Is(err, ErrLinuxInRoom) {
+		t.Fatalf("an unsafe room record: %v", err)
+	}
+}
+
+func TestHeadlessUninstallExitsWithLinuxInRoomCode(t *testing.T) {
+	defer func(saved func(context.Context, UninstallOptions) error) {
+		uninstallWithFn = saved
+	}(uninstallWithFn)
+
+	var got UninstallOptions
+	uninstallWithFn = func(_ context.Context, opts UninstallOptions) error {
+		got = opts
+		return guardLinuxInRoom(
+			func() (LinuxRoomReceipt, error) { return testLinuxRoomReceipt(), nil },
+			func(r LinuxRoomReceipt) error {
+				return linuxRoomGiveBackCheck(r, testGraduationRecord("graduated"), nil, true, opts.RemoveLinux)
+			},
+			opts.RemoveLinux,
+		)
+	}
+	if code := headlessUninstall(nil); code != exitLinuxInRoom {
+		t.Fatalf("plain uninstall exited %d, want %d", code, exitLinuxInRoom)
+	}
+	if got.RemoveLinux || got.RemovePartition {
+		t.Fatalf("unexpected options on plain uninstall: %+v", got)
+	}
+	if code := headlessUninstall([]string{"-remove-linux"}); code != 0 || !got.RemoveLinux {
+		t.Fatalf("uninstall -remove-linux exited %d with opts %+v", code, got)
+	}
+
+	uninstallWithFn = func(_ context.Context, _ UninstallOptions) error {
+		return fmt.Errorf("wrapped: %w", ErrLinuxInRoom)
+	}
+	if code := headlessUninstall(nil); code != exitLinuxInRoom {
+		t.Fatalf("wrapped ErrLinuxInRoom exited %d, want %d", code, exitLinuxInRoom)
+	}
+
+	uninstallWithFn = func(_ context.Context, _ UninstallOptions) error {
+		return errors.New("other uninstall failure")
+	}
+	if code := headlessUninstall(nil); code != 1 {
+		t.Fatalf("other failure exited %d, want 1", code)
 	}
 }
