@@ -10,6 +10,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,6 +142,43 @@ type logger struct {
 	off   bool
 }
 
+func loadPriorLogLines(path string) []string {
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	const maxRead = 64 * 1024
+	partial := false
+	if st.Size() > maxRead {
+		if _, err := f.Seek(st.Size()-maxRead, io.SeekStart); err == nil {
+			partial = true
+		}
+	}
+	old, err := io.ReadAll(io.LimitReader(f, maxRead))
+	if err != nil || len(old) == 0 {
+		return nil
+	}
+	text := strings.TrimRight(string(old), "\r\n")
+	if partial {
+		if _, rest, ok := strings.Cut(text, "\n"); ok {
+			text = rest
+		}
+	}
+	if text == "" {
+		return nil
+	}
+	prev := strings.Split(text, "\n")
+	if len(prev) > 200 {
+		prev = prev[len(prev)-200:]
+	}
+	return prev
+}
+
 func (l *logger) write1(msg string) {
 	line := "wootc: graduate: " + msg
 	for _, p := range []string{"/dev/console", "/dev/kmsg"} {
@@ -187,6 +225,7 @@ func main() {
 	}
 	if dir, err := e.installDir(); err == nil {
 		log.file = filepath.Join(dir, graduationLogName)
+		log.lines = loadPriorLogLines(log.file)
 		// The template is <host>/wootc/state.json, staged by Windows.
 		write = protectedWriter(sysXattrs{}, filepath.Join(filepath.Dir(dir), "state.json"))
 		log.write, e.Write = write, write

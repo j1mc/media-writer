@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,6 +109,62 @@ func TestLoggerStopsWritingTheFileWhenProtectionFails(t *testing.T) {
 	l.write1("two")
 	if calls != 1 {
 		t.Fatalf("%d writes after the first failure", calls)
+	}
+}
+
+func TestLoggerKeepsPriorBootLinesAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	template := filepath.Join(dir, "state.json")
+	if err := os.WriteFile(template, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	x := &fakeXattrs{values: map[string][]byte{template + "\x00system.ntfs_security": sd(t)}}
+	write := protectedWriter(x, template)
+	logFile := filepath.Join(dir, "install", graduationLogName)
+	if err := os.MkdirAll(filepath.Dir(logFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	first := &logger{file: logFile, write: write}
+	first.write1("copying /boot")
+	first.write1("FAILED: power lost")
+
+	second := &logger{file: logFile, write: write, lines: loadPriorLogLines(logFile)}
+	second.write1("an earlier graduation was interrupted")
+
+	got, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{
+		"wootc: graduate: copying /boot",
+		"wootc: graduate: FAILED: power lost",
+		"wootc: graduate: an earlier graduation was interrupted",
+	}, "\n") + "\n"
+	if string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	// History is bounded to the most recent 200 lines.
+	var many []string
+	for i := 0; i < 250; i++ {
+		many = append(many, fmt.Sprintf("wootc: graduate: line-%03d-%s", i, strings.Repeat("x", 300)))
+	}
+	if err := write(logFile, []byte(strings.Join(many, "\n")+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	capped := loadPriorLogLines(logFile)
+	if len(capped) != 200 || capped[0] != many[50] || capped[199] != many[249] {
+		t.Fatalf("got %d lines (%q .. %q)", len(capped), capped[0], capped[len(capped)-1])
+	}
+
+	// A symlink is ignored rather than followed.
+	link := filepath.Join(dir, "link.log")
+	if err := os.Symlink(logFile, link); err != nil {
+		t.Fatal(err)
+	}
+	if lines := loadPriorLogLines(link); lines != nil {
+		t.Fatalf("followed symlink: %v", lines)
 	}
 }
 
