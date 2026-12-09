@@ -52,6 +52,7 @@ type LinuxGraduationRecord struct {
 	BootPartitionGUID string `json:"bootPartitionGuid"`
 	RootPartitionGUID string `json:"rootPartitionGuid"`
 	Filesystem        string `json:"filesystem"`
+	BootFilesystem    string `json:"bootFilesystem,omitempty"`
 	SourceBootUUID    string `json:"sourceBootUuid"`
 	SourceRootUUID    string `json:"sourceRootUuid"`
 	NativeBootUUID    string `json:"nativeBootUuid"`
@@ -76,7 +77,7 @@ func decodeLinuxGraduationRecord(data []byte) (LinuxGraduationRecord, error) {
 		return r, fmt.Errorf("the record of the move to the Linux partitions has an invalid identity")
 	}
 	switch r.State {
-	case "copying", "failed", "graduated":
+	case "copying", "failed", "graduated", "refused":
 	default:
 		return r, fmt.Errorf("the record of the move to the Linux partitions has an unknown state")
 	}
@@ -120,7 +121,7 @@ func linuxRoomGiveBackCheck(room LinuxRoomReceipt, record []byte, readErr error,
 	if r.State == "graduated" {
 		return errLinuxInRoom()
 	}
-	return nil // "copying" or "failed": the partitions hold no usable system
+	return nil // "copying", "failed" or "refused": the partitions hold no usable system
 }
 
 // linuxGraduationArgument is the value of wootc.graduate= for a room.

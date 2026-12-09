@@ -33,6 +33,7 @@ func TestGiveBackRefusesWhileLinuxRunsFromTheRoom(t *testing.T) {
 		{"unreadable record", nil, errors.New("access denied"), true, false, true},
 		{"copy interrupted", testGraduationRecord("copying"), nil, true, false, false},
 		{"copy failed", testGraduationRecord("failed"), nil, true, false, false},
+		{"move refused, nothing written", testGraduationRecord("refused"), nil, true, false, false},
 		{"graduated", testGraduationRecord("graduated"), nil, true, false, true},
 		{"graduated, remove Linux", testGraduationRecord("graduated"), nil, true, true, false},
 		{"unknown state", testGraduationRecord("done"), nil, true, false, true},
@@ -166,6 +167,28 @@ func TestHeadlessGraduateArmsAndReports(t *testing.T) {
 	}
 }
 
+// The E2E reads this exit code: "kept the partitions" must mean this refusal,
+// not any failure of uninstall (run 47502546559 passed on an ACL refusal).
+func TestLinuxInRoomRefusalIsIdentifiable(t *testing.T) {
+	err := linuxRoomGiveBackCheck(testLinuxRoomReceipt(), testGraduationRecord("graduated"), nil, true, false)
+	if !errors.Is(fmt.Errorf("wrapped: %w", err), ErrLinuxInRoom) || exitLinuxInRoom == 1 || exitLinuxInRoom == 0 {
+		t.Fatalf("refusal %v is not identifiable", err)
+	}
+	other := linuxRoomGiveBackCheck(testLinuxRoomReceipt(), nil, errors.New("access denied"), true, false)
+	if errors.Is(other, ErrLinuxInRoom) {
+		t.Fatal("an unreadable record reads as a graduated system")
+	}
+}
+
+func TestGraduationRecordWithBootFilesystemDecodes(t *testing.T) {
+	r := testLinuxRoomReceipt()
+	data := []byte(`{"schemaVersion":1,"state":"graduated","bootPartitionGuid":"` + r.BootPartitionGUID + `","rootPartitionGuid":"` +
+		r.RootPartitionGUID + `","filesystem":"xfs","bootFilesystem":"ext4","sourceBootUuid":"a","sourceRootUuid":"b","nativeBootUuid":"c","nativeRootUuid":"d"}`)
+	if rec, err := decodeLinuxGraduationRecord(data); err != nil || rec.BootFilesystem != "ext4" {
+		t.Fatalf("%+v %v", rec, err)
+	}
+}
+
 // After the move, a plain uninstall would delete the boot entry and
 // EFI\wootc that start Linux. Every uninstall refuses unless the person
 // chose to give the space back and remove Linux (-remove-partition
@@ -199,11 +222,13 @@ func TestEveryUninstallRefusesWhileLinuxRunsFromTheRoom(t *testing.T) {
 	if err := guardLinuxInRoom(read, armedMissingRecord, UninstallOptions{RemovePartition: true, RemoveLinux: true}); err != nil {
 		t.Fatalf("-remove-partition -remove-linux over an armed room with a missing record was refused: %v", err)
 	}
-	failed := func(r LinuxRoomReceipt) error {
-		return linuxRoomGiveBackCheck(r, testGraduationRecord("failed"), nil, true, false)
-	}
-	if err := guardLinuxInRoom(read, failed, UninstallOptions{}); err != nil {
-		t.Fatalf("a room without Linux in it blocked uninstall: %v", err)
+	for _, state := range []string{"failed", "refused"} {
+		noLinux := func(r LinuxRoomReceipt) error {
+			return linuxRoomGiveBackCheck(r, testGraduationRecord(state), nil, true, false)
+		}
+		if err := guardLinuxInRoom(read, noLinux, UninstallOptions{}); err != nil {
+			t.Fatalf("a %s room without Linux in it blocked uninstall: %v", state, err)
+		}
 	}
 	none := func() (LinuxRoomReceipt, error) { return LinuxRoomReceipt{}, os.ErrNotExist }
 	if err := guardLinuxInRoom(none, graduated, UninstallOptions{}); err != nil {
