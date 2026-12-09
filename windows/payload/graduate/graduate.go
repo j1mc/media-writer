@@ -166,10 +166,11 @@ func (e *env) recordRefusal(dir string, r refusal) {
 	}
 	out := graduationRecord{State: stateRefused, BootPartitionGUID: receipt.BootPartitionGUID,
 		RootPartitionGUID: receipt.RootPartitionGUID, Reason: r.msg}
-	if rec != nil {
-		// Keep the planned UUIDs of an earlier failed attempt.
+	if rec != nil && rec.State == stateFailed {
+		// Keep the failed state and planned UUIDs of an earlier copy, so ours()
+		// still recognises any leftover signature on a later retry.
 		out = *rec
-		out.State, out.Reason = stateRefused, r.msg
+		out.Reason = r.msg
 	}
 	if err := writeRecord(e.Write, recordPath, out); err != nil {
 		e.logf("could not record the refusal: %v", err)

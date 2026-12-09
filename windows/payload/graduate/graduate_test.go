@@ -19,6 +19,7 @@ func mustRun(t *testing.T, fx *fixture) {
 func expectRefusal(t *testing.T, fx *fixture, want string) {
 	t.Helper()
 	before := map[string][]byte{"vda2": fx.read("vda2"), "vda3": fx.read("vda3")}
+	prev, _ := readRecord(filepath.Join(fx.dir, graduationRecordName))
 	err := fx.env.run()
 	var r refusal
 	if !errors.As(err, &r) {
@@ -32,8 +33,12 @@ func expectRefusal(t *testing.T, fx *fixture, want string) {
 			t.Fatalf("a refusal wrote to %s", name)
 		}
 	}
-	if rec, _ := readRecord(filepath.Join(fx.dir, graduationRecordName)); rec != nil && rec.State != stateRefused {
-		t.Fatal("a refusal recorded a graduation")
+	wantState := stateRefused
+	if prev != nil && (prev.State == stateFailed || prev.State == stateCopying) {
+		wantState = stateFailed
+	}
+	if rec, _ := readRecord(filepath.Join(fx.dir, graduationRecordName)); rec != nil && rec.State != wantState {
+		t.Fatalf("record state %q, want %q", rec.State, wantState)
 	}
 	for _, c := range fx.tools.calls {
 		if strings.HasPrefix(c, "uuid ") || strings.HasPrefix(c, "mount ") {
@@ -379,5 +384,46 @@ func TestRefusalOverAnInterruptedCopyClearsIt(t *testing.T) {
 	}
 	if rec := fx.record(); rec.State != stateFailed {
 		t.Fatalf("state %s", rec.State)
+	}
+}
+
+// A refusal after an earlier failed copy updates the reason without turning
+// "failed" into "refused", so ours() still recognises leftover signatures on
+// the next attempt.
+func TestRefusalAfterFailedCopyKeepsFailedStateSoRetrySucceeds(t *testing.T) {
+	fx := newFixture(t)
+	fx.tools.failUUID = fx.dev("vda3")
+	if err := fx.env.run(); err == nil {
+		t.Fatal("a failed UUID change reported success")
+	}
+	failedRec := fx.record()
+	if failedRec == nil || failedRec.State != stateFailed {
+		t.Fatalf("record %+v", failedRec)
+	}
+
+	// Simulate a leftover mirror signature from the failed copy, followed by an
+	// unrelated refusal before any write.
+	fx.tools.failUUID = ""
+	fx.tools.calls = nil
+	fx.tools.sigTypes = map[string]string{fx.dev("vda3"): "xfs"}
+	origRoot := fx.read("loop0p3")
+	writeFile(t, fx.dev("loop0p3"), xfsImage(t, srcRootFS, 5*mib, 0xc0))
+	expectRefusal(t, fx, "does not fit")
+
+	afterRefusal := fx.record()
+	if afterRefusal == nil || afterRefusal.State != stateFailed || !strings.Contains(afterRefusal.Reason, "does not fit") {
+		t.Fatalf("record %+v", afterRefusal)
+	}
+	if afterRefusal.NativeBootUUID != failedRec.NativeBootUUID || afterRefusal.NativeRootUUID != failedRec.NativeRootUUID {
+		t.Fatalf("planned UUIDs lost: %+v vs %+v", afterRefusal, failedRec)
+	}
+
+	// Once the unrelated refusal clears, the retry still recognises the leftover
+	// signature as ours and finishes with the planned UUIDs.
+	writeFile(t, fx.dev("loop0p3"), origRoot)
+	mustRun(t, fx)
+	final := fx.record()
+	if final == nil || final.State != stateGraduated || final.NativeRootUUID != failedRec.NativeRootUUID {
+		t.Fatalf("retry after refusal did not graduate with planned UUIDs: %+v", final)
 	}
 }
