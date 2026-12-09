@@ -1,4 +1,4 @@
-FROM quay.io/fedora/fedora:45@sha256:d43052516a129d5623a3d294272a4af345b33fa6668d28e59be16eefde1bed5c
+FROM quay.io/fedora/fedora:45@sha256:2a8cb8540118875bb5b48ffba9c8a670e2a8bcd61153856a5f8a46158e001104
 
 RUN dnf install -y grub2-tools grub2-efi-x64-modules && dnf clean all
 

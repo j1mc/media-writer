@@ -1,9 +1,9 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::os::unix::fs as unix_fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Suffix appended to a path whose user-modified value is being displaced by
 /// the target image's default, so the displaced value is preserved beside it
@@ -680,15 +680,15 @@ pub fn prune_dangling_usr_symlinks(etc_dir: &Path, target_root: &Path) -> Result
     prune_dangling_symlinks(etc_dir, target_root)
 }
 
+/// The kernel's own limit on symlink hops during a single path lookup (`MAXSYMLINKS`).
+const MAX_SYMLINK_HOPS: usize = 40;
+
 /// The absolute path a symlink at `/etc/<link_rel>` names on the booted
 /// system: `target` itself when absolute, else `target` applied to the
-/// link's directory with `.` and `..` folded. Pure so it is table-tested.
+/// link's directory with `.` and `..` folded lexically. Pure so it is
+/// table-tested.
 pub fn logical_symlink_target(link_rel: &Path, target: &Path) -> PathBuf {
-    fold_symlink(&Path::new("/etc").join(link_rel), target)
-}
-
-/// The absolute path a symlink at absolute `link` with `target` names.
-fn fold_symlink(link: &Path, target: &Path) -> PathBuf {
+    let link = Path::new("/etc").join(link_rel);
     let base = if target.is_absolute() {
         PathBuf::from("/")
     } else {
@@ -697,13 +697,11 @@ fn fold_symlink(link: &Path, target: &Path) -> PathBuf {
     let mut out: Vec<std::ffi::OsString> = Vec::new();
     for comp in base.components().chain(target.components()) {
         match comp {
-            std::path::Component::RootDir
-            | std::path::Component::Prefix(_)
-            | std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
+            Component::RootDir | Component::Prefix(_) | Component::CurDir => {}
+            Component::ParentDir => {
                 out.pop();
             }
-            std::path::Component::Normal(n) => out.push(n.to_os_string()),
+            Component::Normal(n) => out.push(n.to_os_string()),
         }
     }
     let mut p = PathBuf::from("/");
@@ -725,9 +723,37 @@ fn on_disk_location(logical: &Path, etc_root: &Path, target_root: &Path) -> Opti
     }
 }
 
-/// Whether `logical` exists on the booted system. Every symlink hop is
-/// followed through the deployment (the merged etc and the target's /usr),
-/// never through the running host: Ubuntu's `/etc/vtrgb ->
+#[derive(Debug)]
+enum PathStep {
+    CurDir,
+    ParentDir,
+    Normal(std::ffi::OsString),
+}
+
+/// Prepend the raw components of `path` to `pending` in walk order without
+/// folding `..`, preserving a trailing directory requirement (`/` or `/.`).
+fn push_path_front(pending: &mut VecDeque<PathStep>, path: &Path) {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if bytes.ends_with(b"/") || bytes.ends_with(b"/.") {
+        pending.push_front(PathStep::CurDir);
+    }
+    for comp in path.components().rev() {
+        match comp {
+            Component::RootDir | Component::Prefix(_) => {}
+            Component::CurDir => pending.push_front(PathStep::CurDir),
+            Component::ParentDir => pending.push_front(PathStep::ParentDir),
+            Component::Normal(name) => pending.push_front(PathStep::Normal(name.to_os_string())),
+        }
+    }
+}
+
+/// Whether the symlink at `/etc/<link_rel>` with raw `target` resolves to an
+/// existing entry on the booted system. Returns `Ok(())` when the target is
+/// present (or lands under a runtime-populated root like `/var` or `/run`), or
+/// `Err(missing)` naming the physical path where resolution failed.
+///
+/// Every symlink hop is followed through the deployment (the merged etc and
+/// the target's /usr), never through the running host: Ubuntu's `/etc/vtrgb ->
 /// /etc/alternatives/vtrgb -> /usr/share/console-setup/vtrgb` resolves on
 /// Ubuntu, but `fs::metadata` followed the last hop on the Fedora host and
 /// pruned it, with 121 CA links in /etc/ssl/certs (nightly 47648068625).
@@ -738,40 +764,90 @@ fn on_disk_location(logical: &Path, etc_root: &Path, target_root: &Path) -> Opti
 /// /etc/alternatives/jre/bin/java` with `/etc/alternatives/jre ->
 /// /usr/lib/jvm/x` was pruned when the host lacked that JVM, though the
 /// target image had it.
-fn present_on_booted_system(logical: &Path, etc_root: &Path, target_root: &Path) -> bool {
-    let mut logical = logical.to_path_buf();
-    // The kernel's own limit on a chain of symlinks.
-    for _ in 0..40 {
-        let mut present = PathBuf::from("/");
-        let mut next = None;
-        for comp in logical.components() {
-            let std::path::Component::Normal(name) = comp else {
-                continue;
-            };
-            let candidate = present.join(name);
-            let Some(on_disk) = on_disk_location(&candidate, etc_root, target_root) else {
-                // Populated at boot (/var, /run): assume it exists.
-                return true;
-            };
-            match fs::symlink_metadata(&on_disk) {
-                Err(_) => return false,
-                Ok(meta) if meta.file_type().is_symlink() => match fs::read_link(&on_disk) {
-                    Ok(target) => {
-                        let rest = logical.strip_prefix(&candidate).unwrap_or(Path::new(""));
-                        next = Some(fold_symlink(&candidate, &target).join(rest));
-                        break;
+///
+/// `..` (`ParentDir`) is resolved *physically* during the walk — popping the
+/// already-resolved `present` path rather than folding lexically beforehand —
+/// so `/etc/foo -> /etc/alternatives/jre/../lib/x` follows `jre` to
+/// `/usr/lib/jvm/x` and then pops to `/usr/lib/jvm/lib/x`, matching the
+/// kernel instead of `/etc/alternatives/lib/x`.
+fn present_on_booted_system(
+    link_rel: &Path,
+    target: &Path,
+    etc_root: &Path,
+    target_root: &Path,
+) -> std::result::Result<(), PathBuf> {
+    let link = Path::new("/etc").join(link_rel);
+    if target.as_os_str().is_empty() {
+        return Err(link);
+    }
+
+    let mut present = if target.is_absolute() {
+        PathBuf::from("/")
+    } else {
+        // `prune_recursive` only descends into real directories (`ft.is_dir()`
+        // does not follow symlinks), so the link's parent under `/etc` is
+        // already a resolved physical directory.
+        link.parent().unwrap_or(Path::new("/")).to_path_buf()
+    };
+    let mut present_is_dir = true;
+    let mut pending = VecDeque::new();
+    push_path_front(&mut pending, target);
+    let mut hops = 0usize;
+
+    while let Some(step) = pending.pop_front() {
+        match step {
+            PathStep::CurDir => {
+                if !present_is_dir {
+                    return Err(present.join("."));
+                }
+            }
+            PathStep::ParentDir => {
+                if !present_is_dir {
+                    return Err(present.join(".."));
+                }
+                // `PathBuf::pop` on `/` is a no-op, matching POSIX `/.. == /`.
+                present.pop();
+                present_is_dir = true;
+            }
+            PathStep::Normal(name) => {
+                if !present_is_dir {
+                    return Err(present.join(&name));
+                }
+                let candidate = present.join(&name);
+                let Some(on_disk) = on_disk_location(&candidate, etc_root, target_root) else {
+                    // Populated at boot (/var, /run): assume it exists.
+                    return Ok(());
+                };
+                match fs::symlink_metadata(&on_disk) {
+                    Err(_) => return Err(candidate),
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        hops += 1;
+                        if hops > MAX_SYMLINK_HOPS {
+                            return Err(candidate);
+                        }
+                        let Ok(next_target) = fs::read_link(&on_disk) else {
+                            return Err(candidate);
+                        };
+                        if next_target.as_os_str().is_empty() {
+                            return Err(candidate);
+                        }
+                        if next_target.is_absolute() {
+                            present = PathBuf::from("/");
+                        }
+                        // For a relative target, `present` is already the
+                        // resolved physical parent directory of `candidate`.
+                        present_is_dir = true;
+                        push_path_front(&mut pending, &next_target);
                     }
-                    Err(_) => return false,
-                },
-                Ok(_) => present = candidate,
+                    Ok(meta) => {
+                        present = candidate;
+                        present_is_dir = meta.is_dir();
+                    }
+                }
             }
         }
-        match next {
-            Some(next) => logical = next,
-            None => return true,
-        }
     }
-    false
+    Ok(())
 }
 
 fn prune_recursive(
@@ -790,13 +866,13 @@ fn prune_recursive(
                 Err(_) => continue,
             };
             let link_rel = path.strip_prefix(etc_root).unwrap_or(&path);
-            let logical = logical_symlink_target(link_rel, &target);
-            if !present_on_booted_system(&logical, etc_root, target_root) {
+            if let Err(missing) = present_on_booted_system(link_rel, &target, etc_root, target_root)
+            {
                 eprintln!(
                     "[phase4] pruning dangling /etc symlink: {} -> {} ({} is absent)",
                     path.display(),
                     target.display(),
-                    logical.display()
+                    missing.display()
                 );
                 fs::remove_file(&path).with_context(|| {
                     format!("failed to remove dangling symlink {}", path.display())
@@ -1316,6 +1392,157 @@ mod tests {
         assert!(
             fs::symlink_metadata(etc.path().join("bar")).is_err(),
             "bar must be pruned"
+        );
+    }
+
+    /// Regression (#297): `..` after a symlinked directory must resolve
+    /// physically (through the symlink's target) rather than lexically.
+    #[test]
+    fn prune_resolves_parent_dir_physically_after_symlinked_directory() {
+        let etc = tempdir().unwrap();
+        let target = tempdir().unwrap();
+
+        let usr_base = target.path().join("usr/lib/hive-297-no-such-host-dir");
+        fs::create_dir_all(usr_base.join("jvm/x")).unwrap();
+        fs::create_dir_all(usr_base.join("jvm/lib")).unwrap();
+        fs::write(usr_base.join("jvm/lib/phys-only"), "").unwrap();
+        unix_fs::symlink(
+            "/usr/lib/hive-297-no-such-host-dir/jvm/x",
+            usr_base.join("current"),
+        )
+        .unwrap();
+        unix_fs::symlink(
+            "/usr/lib/hive-297-no-such-host-dir/missing",
+            usr_base.join("dangling-usr-dir"),
+        )
+        .unwrap();
+
+        fs::create_dir_all(etc.path().join("alternatives/lib")).unwrap();
+        fs::write(etc.path().join("alternatives/lib/lex-only"), "").unwrap();
+        fs::write(etc.path().join("regular-file"), "").unwrap();
+        fs::write(etc.path().join("real.conf"), "").unwrap();
+        unix_fs::symlink(
+            "/usr/lib/hive-297-no-such-host-dir/jvm/x",
+            etc.path().join("alternatives/jre"),
+        )
+        .unwrap();
+        unix_fs::symlink(
+            "../../usr/lib/hive-297-no-such-host-dir/jvm/x",
+            etc.path().join("alternatives/rel-jre"),
+        )
+        .unwrap();
+        unix_fs::symlink(
+            "/usr/lib/hive-297-no-such-host-dir/missing",
+            etc.path().join("alternatives/dangling-dir"),
+        )
+        .unwrap();
+        unix_fs::symlink(
+            "/etc/alternatives/jre/../lib/phys-only",
+            etc.path().join("chain"),
+        )
+        .unwrap();
+
+        let cases = [
+            // Physical path (/usr/lib/.../jvm/lib/phys-only) exists; lexical
+            // (/etc/alternatives/lib/phys-only) does not.
+            ("phys-kept", "/etc/alternatives/jre/../lib/phys-only", true),
+            // Lexical path (/etc/alternatives/lib/lex-only) exists; physical
+            // (/usr/lib/.../jvm/lib/lex-only) does not.
+            (
+                "lex-only-pruned",
+                "/etc/alternatives/jre/../lib/lex-only",
+                false,
+            ),
+            // Same divergence with a relative symlink target inside /etc/alternatives.
+            ("alternatives/rel-phys-kept", "jre/../lib/phys-only", true),
+            ("alternatives/rel-lex-pruned", "jre/../lib/lex-only", false),
+            // Intermediate directory symlink itself has a relative target.
+            (
+                "rel-dir-link-phys-kept",
+                "/etc/alternatives/rel-jre/../lib/phys-only",
+                true,
+            ),
+            // Symlinked directory inside /usr followed by `..`.
+            (
+                "usr-dir-link-phys-kept",
+                "/usr/lib/hive-297-no-such-host-dir/current/../lib/phys-only",
+                true,
+            ),
+            // Multi-hop symlink whose intermediate target uses `..` after a symlinked dir.
+            ("chain-kept", "/etc/chain", true),
+            // Three `..` lexically reach `/` -> `/etc/real.conf` (exists),
+            // physically reach `/usr/lib` -> `/usr/lib/etc/real.conf` (absent).
+            (
+                "depth-divergence-pruned",
+                "/etc/alternatives/jre/../../../etc/real.conf",
+                false,
+            ),
+            // Five `..` physically reach `/` -> `/etc/real.conf` (exists).
+            (
+                "depth-back-to-root-kept",
+                "/etc/alternatives/jre/../../../../../etc/real.conf",
+                true,
+            ),
+            // Trailing `..` after a dangling directory symlink in /usr (never
+            // pruned itself, so order-independent): lexically resolves to an
+            // existing directory, physically fails with ENOENT.
+            (
+                "dotdot-through-dangling-usr-pruned",
+                "/usr/lib/hive-297-no-such-host-dir/dangling-usr-dir/..",
+                false,
+            ),
+            // Trailing `..` after a dangling directory symlink in /etc.
+            (
+                "dotdot-through-dangling-pruned",
+                "/etc/alternatives/dangling-dir/..",
+                false,
+            ),
+            // `..` after a nonexistent directory: lexical `/etc/real.conf` exists,
+            // physical lookup fails with ENOENT.
+            (
+                "nonexistent-parent-pruned",
+                "/etc/no-such-dir/../real.conf",
+                false,
+            ),
+            // `..` after a regular file: lexical `/etc/real.conf` exists,
+            // physical lookup fails with ENOTDIR.
+            (
+                "file-parent-pruned",
+                "/etc/regular-file/../real.conf",
+                false,
+            ),
+            // Trailing slash on a regular file fails ENOTDIR; on a symlinked
+            // directory succeeds.
+            ("file-trailing-slash-pruned", "/etc/regular-file/", false),
+            (
+                "dir-link-trailing-slash-kept",
+                "/etc/alternatives/jre/",
+                true,
+            ),
+        ];
+
+        for (link, link_target, _) in cases {
+            unix_fs::symlink(link_target, etc.path().join(link)).unwrap();
+        }
+
+        prune_dangling_symlinks(etc.path(), target.path()).unwrap();
+
+        for (link, link_target, want_kept) in cases {
+            let exists = fs::symlink_metadata(etc.path().join(link)).is_ok();
+            assert_eq!(
+                exists, want_kept,
+                "{link} -> {link_target}: expected kept={want_kept}, got kept={exists}"
+            );
+        }
+        for fixture_link in ["alternatives/jre", "alternatives/rel-jre", "chain"] {
+            assert!(
+                fs::symlink_metadata(etc.path().join(fixture_link)).is_ok(),
+                "{fixture_link} must survive"
+            );
+        }
+        assert!(
+            fs::symlink_metadata(etc.path().join("alternatives/dangling-dir")).is_err(),
+            "alternatives/dangling-dir must be pruned"
         );
     }
 
