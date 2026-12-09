@@ -146,7 +146,11 @@ first supported system is ostree on xfs. The move refuses composefs (no `/boot`)
   "graduated", also one without `-remove-partition`. A plain uninstall would
   delete the boot entry and `EFI\wootc`, so Linux would no longer start.
   `-remove-partition -remove-linux` is the explicit choice to delete Linux with
-  the space.
+  the space. The give-back then accepts a root that grew after graduation. Run
+  47532598187 did not record the program that made the growth. The evidence
+  supports `bootc-generic-growpart` as the most likely cause, but does not
+  prove it. This applies only to a room recorded as graduated; `/boot` keeps
+  its exact size.
 - Status: unproven. The Go tests run the copy and every refusal on files. The
   bats and Python tests run the boot and menu parts. No
   `windows-e2e` cell has run it.
