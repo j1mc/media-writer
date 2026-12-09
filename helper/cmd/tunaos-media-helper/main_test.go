@@ -287,15 +287,19 @@ func TestMediumAndBuildRequestRefuseUntrustedCellRepository(t *testing.T) {
 	fakeWriteMediumExe(t)
 	seen := fakeEngine(t)
 	dir := t.TempDir()
-	untrusted := "ghcr.io/someone/brussels-installer:latest"
+	// Same organization as the request's image so buildreq.LoadFile's namespace
+	// check passes and the signer table refuses the unlisted repository.
+	untrusted := "ghcr.io/tuna-os/flounder-installer:xfce"
 
-	mediumOut := filepath.Join(dir, "medium.img")
-	code, evs := call(t, "medium", "--cell", untrusted, "--out", mediumOut)
-	if code != protocol.ExitFailure || last(evs)["event"] != "error" || last(evs)["kind"] != string(protocol.KindVerifyMismatch) {
-		t.Fatalf("medium: %d %v", code, evs)
-	}
-	if _, err := os.Stat(mediumOut); !os.IsNotExist(err) {
-		t.Fatal("untrusted medium wrote output")
+	for _, cell := range []string{"ghcr.io/someone/brussels-installer:latest", untrusted} {
+		mediumOut := filepath.Join(dir, "medium.img")
+		code, evs := call(t, "medium", "--cell", cell, "--out", mediumOut)
+		if code != protocol.ExitFailure || last(evs)["event"] != "error" || last(evs)["kind"] != string(protocol.KindVerifyMismatch) {
+			t.Fatalf("medium %s: %d %v", cell, code, evs)
+		}
+		if _, err := os.Stat(mediumOut); !os.IsNotExist(err) {
+			t.Fatal("untrusted medium wrote output")
+		}
 	}
 
 	reqPath := filepath.Join(dir, "build-request.json")
@@ -304,7 +308,7 @@ func TestMediumAndBuildRequestRefuseUntrustedCellRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildOut := filepath.Join(dir, "build.img")
-	code, evs = call(t, "build", "--request", reqPath, "--out", buildOut, "--workdir", dir, "--base-url", offline)
+	code, evs := call(t, "build", "--request", reqPath, "--out", buildOut, "--workdir", dir, "--base-url", offline)
 	if code != protocol.ExitFailure || last(evs)["event"] != "error" || last(evs)["kind"] != string(protocol.KindVerifyMismatch) {
 		t.Fatalf("build: %d %v", code, evs)
 	}
