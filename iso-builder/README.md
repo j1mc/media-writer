@@ -31,7 +31,7 @@ has the newest set from `main`.
 
 For step-by-step browser instructions and current limits, see the [browser quickstart](docs/browser-quickstart.md).
 
-1. **Pick a desktop:** the bare URL is one screen: desktop cards, a "Based on" menu and one button. A tunaos.org link (`?image=tuna-os/<variant>:<flavor>`) opens the same screen on that image.
+1. **Pick a desktop:** the bare URL is one screen: desktop cards, a "Based on" menu and one button. A link with `?image=projectbluefin/<image>:stable` (for example `projectbluefin/dakota:stable`) opens the same screen on that image.
 2. **One click:** the button builds the ISO in your browser when the image has a qualification receipt. Your browser must also be able to build it. If not, the button offers Bluefin Media Writer, or the steps to build it on your computer.
 3. **Write the USB stick:** use Fedora Media Writer, balenaEtcher, or Bluefin Media Writer. The page offers Bluefin Media Writer under the button. It also gives an "Open in Media Writer" link and the image's `build-request.json`.
 
@@ -168,8 +168,8 @@ The builder writes a receipt only when these conditions are true:
 - The plain leg shows no passphrase prompt and the LUKS leg shows one.
 - The booted digest equals the source digest and the image digest.
 - The imgref is the target's published image, its catalog `publication.ref`.
-  That is `ghcr.io/tuna-os/<variant>:<flavor>` unless the variant sets a
-  publish name or tag suffix (`flounder-sid:gnome` is `flounder:gnome-sid`).
+  For the Dakota catalog that is `ghcr.io/projectbluefin/<variant>:stable`
+  (`publish_tag` in `catalog/dakota.toml`).
 - The run is not diagnostic, ran both modes, and ran on `main`.
 
 A branch dispatch still runs both legs but writes no receipt.

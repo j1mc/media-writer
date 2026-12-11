@@ -192,17 +192,17 @@ function diagnosticUnqualifiedGrant(op) {
   return g;
 }
 
-// The retained plain observation stays bounded to Skipjack GNOME. A both-mode
+// The retained plain observation stays bounded to Dakota GNOME. A both-mode
 // run (plain then LUKS on the same retained ISO, the qualification-receipt
-// route) may name one TunaOS linux/amd64 target. Either way the page labels
-// the build not-assessed and sends no qualificationId.
-const STRICT_OBSERVED_BOTH_IMAGE = /^(?:projectbluefin|tuna-os)\/[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
+// route) may name one Bluefin Dakota linux/amd64 target. Either way the page
+// labels the build not-assessed and sends no qualificationId.
+const STRICT_OBSERVED_BOTH_IMAGE = /^projectbluefin\/dakota(?:-[a-z0-9]+)*:[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 
 function strictObservedGrant(op) {
   const g = globalThis.__TBOX_STRICT_OBSERVED__;
   if (globalThis.__TBOX_DIAGNOSTIC_UNQUALIFIED__ || !g || g.kind !== "strict-observed" ||
       g.route !== "retained-iso-roundtrip" || typeof g.image !== "string" ||
-      !(g.installMode === "plain" ? (g.image === "projectbluefin/dakota:stable" || g.image === "tuna-os/skipjack:gnome")
+      !(g.installMode === "plain" ? g.image === "projectbluefin/dakota:stable"
         : g.installMode === "both" && STRICT_OBSERVED_BOTH_IMAGE.test(g.image)) ||
       g.platform !== "linux/amd64" ||
       !sameImageRef(op?.request?.image, g.image) || op.request.target?.platform !== g.platform ||
@@ -868,9 +868,9 @@ function findCatalogEntry(variantId, flavorId, platform) {
       return entry;
     }
   }
-  const refs = [`ghcr.io/projectbluefin/${variantId}:${flavorId}`, `ghcr.io/tuna-os/${variantId}:${flavorId}`];
+  const ref = `ghcr.io/projectbluefin/${variantId}:${flavorId}`;
   for (const entry of catalogSnapshot.targets) {
-    if (refs.includes(entry.publication?.ref) && entry.target?.platform === normPlat) {
+    if (entry.publication?.ref === ref && entry.target?.platform === normPlat) {
       return entry;
     }
   }

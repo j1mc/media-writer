@@ -40,7 +40,7 @@ function installDiagnosticGrant(grant) {
 // The retained plain route stays bounded to Dakota GNOME. STRICT_INSTALL_MODE
 // =both (plain then LUKS on one retained ISO, the qualification-receipt route)
 // may name any single catalog linux/amd64 cell; ONLY must be exactly its slug.
-const STRICT_BOTH_IMAGE = /^(?:projectbluefin|tuna-os)\/([a-z0-9]+(?:-[a-z0-9]+)*):([a-z0-9]+(?:[.-][a-z0-9]+)*)$/;
+const STRICT_BOTH_IMAGE = /^projectbluefin\/(dakota(?:-[a-z0-9]+)*):([a-z0-9]+(?:[.-][a-z0-9]+)*)$/;
 
 // A cell's slug is <variant>-<flavor>, unless e2e/editions.json gives its ref a
 // shorter one. bonito-rawhide:gnome-hwe is bonito-rawhide-hwe there, because
