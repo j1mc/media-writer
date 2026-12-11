@@ -2036,6 +2036,7 @@ function refreshGuidedPicker() {
       isOffered:entry=>Boolean(entry.scheduled||entry.availability?.available),
     });
     guidedError=null; guidedModel=model;
+    container.removeAttribute("role");
     if(guidedPicker) guidedPicker.refresh(model);
     else guidedPicker=globalThis.TboxGuidedPicker.mount(container,{model,projectName:BUILDER_CONFIG.brand.name,simpleStart:!new URLSearchParams(location.search).has("image") && !new URLSearchParams(location.search).has("variant"),onSelection:(leaf,state)=>{
       if(isOperationBusy()) return;
@@ -2405,7 +2406,8 @@ if (document.querySelector) {
   } catch { $("plan-status").textContent="Session storage is unavailable. Use the setup link for supported choices instead."; }
   $("choose-architecture").onclick=()=>{
     if(isOperationBusy())return;
-    if(!guidedPicker||!guidedModel?.facetPresentation.platform){$("hardware-help-status").textContent="This experience does not offer an architecture question. Check its installation documentation before selecting an image.";return;}
-    guidedPicker.openQuestion("platform");$("guided-picker").scrollIntoView({block:"start"});
+    if(!guidedPicker||!guidedModel?.facetPresentation.platform||!guidedPicker.openQuestion("platform")){$("hardware-help-status").textContent="This experience does not offer an architecture question. Check its installation documentation before selecting an image.";return;}
+    $("hardware-help-status").textContent="";
+    $("guided-picker").scrollIntoView({block:"start"});
   };
 }
