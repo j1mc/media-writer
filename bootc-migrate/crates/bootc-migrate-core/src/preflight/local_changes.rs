@@ -78,10 +78,15 @@ struct Deployment {
     requested_packages: Vec<String>,
     #[serde(default, rename = "requested-local-packages")]
     requested_local_packages: Vec<String>,
+    #[serde(default, rename = "requested-local-fileoverride-packages")]
+    requested_local_fileoverride_packages: Vec<String>,
     #[serde(default, rename = "requested-base-removals")]
     requested_base_removals: Vec<String>,
     #[serde(default, rename = "requested-base-local-replacements")]
     requested_base_local_replacements: Vec<String>,
+    /// `[[from, [pkg, ...]], ...]` from `override replace --from repo=...`.
+    #[serde(default, rename = "requested-base-remote-replacements")]
+    requested_base_remote_replacements: Vec<(String, Vec<String>)>,
 }
 
 /// Parse `rpm-ostree status --json`. The booted deployment counts; with
@@ -94,11 +99,20 @@ pub fn parse_rpm_ostree_status(json: &[u8]) -> Option<LocalPackageChanges> {
         v.dedup();
         v
     };
+    let mut local = booted.requested_local_packages;
+    local.extend(booted.requested_local_fileoverride_packages);
+    let mut replaced = booted.requested_base_local_replacements;
+    replaced.extend(
+        booted
+            .requested_base_remote_replacements
+            .into_iter()
+            .flat_map(|(_, pkgs)| pkgs),
+    );
     Some(LocalPackageChanges {
         layered_packages: sorted(booted.requested_packages),
-        local_packages: sorted(booted.requested_local_packages),
+        local_packages: sorted(local),
         removed_base_packages: sorted(booted.requested_base_removals),
-        replaced_base_packages: sorted(booted.requested_base_local_replacements),
+        replaced_base_packages: sorted(replaced),
     })
 }
 
@@ -133,6 +147,41 @@ mod tests {
                     local_packages: vec!["e2e-local-1.0-1.noarch".into()],
                     removed_base_packages: vec!["firefox".into()],
                     replaced_base_packages: vec!["podman-5.6.0-1.fc45.x86_64".into()],
+                }),
+            },
+            Case {
+                name: "remote base replacement only",
+                json: r#"{"deployments":[
+                    {"booted":true,
+                     "requested-base-remote-replacements":[["repo=updates",["mesa-dri-drivers"]]]}]}"#,
+                want: Some(LocalPackageChanges {
+                    replaced_base_packages: vec!["mesa-dri-drivers".into()],
+                    ..Default::default()
+                }),
+            },
+            Case {
+                name: "remote base replacements and local fileoverride packages merged and deduped",
+                json: r#"{"deployments":[
+                    {"booted":true,
+                     "requested-local-packages":["z-local-1.0-1.noarch"],
+                     "requested-local-fileoverride-packages":["a-override-1.0-1.noarch"],
+                     "requested-base-local-replacements":["podman-5.6.0-1.fc45.x86_64"],
+                     "requested-base-remote-replacements":[
+                         ["repo=updates",["mesa-dri-drivers"]],
+                         ["repo=testing",["kernel","mesa-dri-drivers"]]
+                     ]}]}"#,
+                want: Some(LocalPackageChanges {
+                    layered_packages: vec![],
+                    local_packages: vec![
+                        "a-override-1.0-1.noarch".into(),
+                        "z-local-1.0-1.noarch".into(),
+                    ],
+                    removed_base_packages: vec![],
+                    replaced_base_packages: vec![
+                        "kernel".into(),
+                        "mesa-dri-drivers".into(),
+                        "podman-5.6.0-1.fc45.x86_64".into(),
+                    ],
                 }),
             },
             Case {
