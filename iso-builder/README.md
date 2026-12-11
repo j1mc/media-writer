@@ -82,6 +82,7 @@ sequenceDiagram
 | Path | Description |
 |------|-------------|
 | `app/public/` | Static web application assets. `tbox.wasm` is tacklebox compiled for `GOOS=js GOARCH=wasm`. |
+| `catalog/dakota.toml` | Bluefin Dakota target list for `scripts/generate-catalog-snapshot.py`. |
 | `app/wrangler.jsonc` | Cloudflare Workers static-assets deployment configuration. No custom domain yet: `projectbluefin.io` is the Bluefin website, and a route is added once an owned host is chosen (#186). |
 | `worker/` | `cors-shim.js` — Cloudflare Worker shim (`relay.tunaos.org`) proxying GHCR + Flathub/package search APIs. |
 | `e2e/` | Playwright test suite driving the real WASM engine against live container registries. |
@@ -187,6 +188,37 @@ gh attestation verify receipt.json --repo projectbluefin/media-writer \
 
 Receipts produced before the move into `projectbluefin/media-writer` verify with
 `--repo tuna-os/iso-builder --signer-workflow tuna-os/iso-builder/.github/workflows/ci.yml`.
+
+### Bluefin Dakota catalog
+
+The catalog for the ISO builder lists these four images of Bluefin Dakota from
+`catalog/dakota.toml` and no other distributions:
+
+- `ghcr.io/projectbluefin/dakota:stable`
+- `ghcr.io/projectbluefin/dakota-nvidia:stable`
+- `ghcr.io/projectbluefin/dakota-gaming:stable`
+- `ghcr.io/projectbluefin/dakota-nvidia-gaming:stable`
+
+None of the Dakota targets have a qualification receipt yet, so the generator
+marks each target as `unqualified`. See
+[`docs/QUALIFICATION.md`](docs/QUALIFICATION.md) for the qualification rules.
+
+To refresh the catalog snapshot from live GHCR manifests and update all copies
+(`app/public/catalog-snapshot.json`, `native/catalog-snapshot.json`, the
+fallback in `app/public/app.js`, and the guided catalog):
+
+```sh
+just catalog-refresh
+```
+
+Or run the generator and sync script directly from `iso-builder/`:
+
+```sh
+python3 scripts/generate-catalog-snapshot.py --prior app/public/catalog-snapshot.json --output /tmp/catalog-snapshot.json
+python3 scripts/sync-catalog-snapshot.py /tmp/catalog-snapshot.json
+python3 scripts/sync-catalog-snapshot.py --check
+python3 scripts/verify-catalog.py
+```
 
 ### Brand assets and primary configuration
 

@@ -20,20 +20,25 @@ const flavorMetadata = {
 };
 const offered = { flavorMetadata, isOffered: () => true };
 
+function makeTarget(variant, flavor, platform) {
+  const entry = copy(realSnapshot.targets[0]);
+  entry.target = { variant, flavor, platform, cpuBaseline: platform === 'linux/arm64' ? 'armv8-a' : platform === 'linux/amd64/v2' ? 'x86-64-v2' : 'x86-64', hardwareScope: 'generic' };
+  entry.targetKey = `${variant}:${flavor}:${platform}`;
+  entry.publication = { repository: `ghcr.io/tuna-os/${variant}`, tag: flavor, ref: `ghcr.io/tuna-os/${variant}:${flavor}` };
+  entry.availability = { available: true, ociPlatform: { os: 'linux', architecture: platform === 'linux/arm64' ? 'arm64' : 'amd64', variant: platform === 'linux/amd64/v2' ? 'v2' : null } };
+  return entry;
+}
+
 function targetData() {
-  const keys = [
-    'yellowfin:gnome:linux/amd64/v2',
-    'yellowfin:kde:linux/amd64/v2',
-    'yellowfin:gnome-hwe:linux/amd64/v2',
-    'yellowfin:kde-nvidia:linux/amd64',
-    'yellowfin:kde:linux/arm64',
-    'albacore:gnome:linux/amd64/v2',
+  const specs = [
+    ['yellowfin', 'gnome', 'linux/amd64/v2'],
+    ['yellowfin', 'kde', 'linux/amd64/v2'],
+    ['yellowfin', 'gnome-hwe', 'linux/amd64/v2'],
+    ['yellowfin', 'kde-nvidia', 'linux/amd64'],
+    ['yellowfin', 'kde', 'linux/arm64'],
+    ['albacore', 'gnome', 'linux/amd64/v2'],
   ];
-  const targets = keys.map(key => {
-    const entry = realSnapshot.targets.find(target => target.targetKey === key);
-    assert.ok(entry, `real target fixture exists: ${key}`);
-    return copy(entry);
-  });
+  const targets = specs.map(([variant, flavor, platform]) => makeTarget(variant, flavor, platform));
   // Admission tests need one scheduled target the registry did not publish.
   targets.find(entry => entry.targetKey === 'yellowfin:gnome-hwe:linux/amd64/v2').availability.available = false;
   const snapshot = { ...copy(realSnapshot), targets };

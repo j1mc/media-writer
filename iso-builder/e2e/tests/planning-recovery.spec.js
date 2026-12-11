@@ -4,14 +4,15 @@ test.beforeEach(async({page})=>{
  await page.goto('/?customize=1');await page.locator('#planning-recovery > summary').click();
 });
 test('refresh recovery restores supported choices only after explicit action',async({page})=>{
- await page.getByRole('radio',{name:/KDE/}).check();
+ await page.locator('.guided-paths button').nth(1).click();
+ await page.getByRole('radio',{name:/Bluefin Dakota NVIDIA$/}).check();
  await page.locator('#save-plan').click();await expect(page.locator('#plan-status')).toContainText('saved in this tab');
- const stored=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('tbox-planning-v1:tunaos')));expect(stored.filters.desktop).toBe('kde');expect(stored.extraRun).toBeUndefined();
+ const stored=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('tbox-planning-v1:tunaos')));expect(stored.filters.base).toBe('dakota-nvidia');expect(stored.extraRun).toBeUndefined();
  await page.reload();await expect(page.locator('#plan-status')).toContainText('saved plan is available');
- await expect(page.locator('#guided-selection-summary')).not.toContainText('KDE');
- await page.locator('#restore-plan').click();await expect(page.locator('.guided-chips')).toContainText('KDE');
+ await expect(page.locator('#guided-selection-summary')).not.toContainText('NVIDIA');
+ await page.locator('#restore-plan').click();await expect(page.locator('.guided-chips')).toContainText('Bluefin Dakota NVIDIA');
  await expect(page.locator('#plan-status')).toContainText('Nothing has been built');await expect(page.locator('#build')).toBeDisabled();
- await page.locator('#forget-plan').click();await expect(page.locator('.guided-chips')).toContainText('KDE');
+ await page.locator('#forget-plan').click();await expect(page.locator('.guided-chips')).toContainText('Bluefin Dakota NVIDIA');
  expect(await page.evaluate(()=>sessionStorage.getItem('tbox-planning-v1:tunaos'))).toBeNull();
 });
 test('advanced commands never enter the saved plan or get erased by restore',async({page})=>{
