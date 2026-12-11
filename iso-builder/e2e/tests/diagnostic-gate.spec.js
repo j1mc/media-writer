@@ -441,7 +441,7 @@ test.describe("diagnostic pin refresh", () => {
     const image = pageImageFor(CATALOG, "dakota-nvidia:gnome", PLATFORM);
     await page.addInitScript(installStrictObservedGrant, {
       kind: "strict-observed", image, platform: PLATFORM, installMode: "both", route: "retained-iso-roundtrip" });
-    await page.goto(`/?image=${encodeURIComponent(image)}`);
+    await page.goto(`/?image=${encodeURIComponent(image)}&customize=1`);
     await page.locator("#introspect").click();
     await expect(page.locator(".badge.status")).toContainText("not-assessed");
     const request = await page.evaluate(() => globalThis.tboxGetBuildRequest());

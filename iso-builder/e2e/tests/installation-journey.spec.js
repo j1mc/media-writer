@@ -13,7 +13,7 @@ test('the picker opens on the questions with no recommendation and browsing pres
  await expect(page.locator('#guided-picker')).not.toContainText(/recommend|starting point/i);
  await expect(page.locator('.guided-question')).toHaveCount(1);
  await page.locator('.guided-paths button').nth(1).click();
- await page.getByRole('radio',{name:/Bluefin Dakota NVIDIA$/}).check();
+ await page.getByRole('radio',{name:/^Bluefin Dakota NVIDIA(?! Gaming)/}).check();
  await page.locator('.guided-paths button').nth(0).click();
  await expect(page.locator('.guided-chips')).toContainText('Bluefin Dakota NVIDIA');
 });

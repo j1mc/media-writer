@@ -23,7 +23,7 @@ test('base-first and desktop-first use one state and keyboard choices',async({pa
  await guided(page);
  const paths=page.locator('.guided-paths button');await expect(paths).toHaveCount(2);
  await paths.nth(1).click();
- await page.getByRole('radio',{name:/Bluefin Dakota NVIDIA$/}).check();
+ await page.getByRole('radio',{name:/^Bluefin Dakota NVIDIA(?! Gaming)/}).check();
  await expect(page.locator('.guided-chips')).toContainText('Bluefin Dakota NVIDIA');
  await paths.nth(0).click();
  await expect(page.locator('.guided-chips')).toContainText('Bluefin Dakota NVIDIA');

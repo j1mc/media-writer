@@ -868,9 +868,9 @@ function findCatalogEntry(variantId, flavorId, platform) {
       return entry;
     }
   }
-  const ref = `ghcr.io/tuna-os/${variantId}:${flavorId}`;
+  const refs = [`ghcr.io/projectbluefin/${variantId}:${flavorId}`, `ghcr.io/tuna-os/${variantId}:${flavorId}`];
   for (const entry of catalogSnapshot.targets) {
-    if (entry.publication?.ref === ref && entry.target?.platform === normPlat) {
+    if (refs.includes(entry.publication?.ref) && entry.target?.platform === normPlat) {
       return entry;
     }
   }
@@ -981,19 +981,10 @@ function setOperationBusy(busy, phase = null) {
   }
 }
 
-function buildRequestFromForm(existingOp = null) {
-  updateShim();
-  const rawInput = ($("image")?.value || "").trim();
-  const vSel = ($("variant")?.value || "").replace(/^ddi:/, "");
-  const defaultRef = rawInput;
-  let { registry, image } = parseImage(defaultRef);
-  let installImage = canonicalInstallRef(defaultRef, registry, image);
-  const label = (($("label")?.value || BUILDER_CONFIG.output.volume_label).toUpperCase().replace(/[^A-Z0-9_]/g, "_")) || BUILDER_CONFIG.output.volume_label;
-  const flatpaks = fpCollect();
-  const packages = pkgCollect();
-  const extraRun = repoCmds.slice();
-
-  const parsedTuna = parseCuratedTunaRef(defaultRef);
+function resolveImageForForm(rawInput) {
+  let { registry, image } = parseImage(rawInput);
+  let installImage = canonicalInstallRef(rawInput, registry, image);
+  const parsedTuna = parseCuratedTunaRef(rawInput);
   const isBaseFlavor = Boolean(parsedTuna && (parsedTuna.flavor === "base" || parsedTuna.flavor.startsWith("base-")));
   const plat = parsedTuna
     ? normalizePlatformForVariant(parsedTuna.variant, currentPlatform())
@@ -1001,6 +992,23 @@ function buildRequestFromForm(existingOp = null) {
   const catalogEntry = ((parsedTuna && !isBaseFlavor)
     ? findCatalogEntry(parsedTuna.variant, parsedTuna.flavor, plat)
     : null) || (catalogSnapshot?.targets || []).find((e) => e.publication?.ref === installImage && e.target?.platform === currentPlatform()) || null;
+  if (catalogEntry?.publication?.ref && !rawInput.includes("/")) {
+    ({ registry, image } = parseImage(catalogEntry.publication.ref));
+    installImage = registry === DEFAULT_RELAY ? catalogEntry.publication.ref : image;
+  }
+  return { registry, image, installImage, parsedTuna, plat, catalogEntry };
+}
+
+function buildRequestFromForm(existingOp = null) {
+  updateShim();
+  const rawInput = ($("image")?.value || "").trim();
+  const vSel = ($("variant")?.value || "").replace(/^ddi:/, "");
+  const defaultRef = rawInput;
+  const { registry, image, installImage, plat, catalogEntry } = resolveImageForForm(defaultRef);
+  const label = (($("label")?.value || BUILDER_CONFIG.output.volume_label).toUpperCase().replace(/[^A-Z0-9_]/g, "_")) || BUILDER_CONFIG.output.volume_label;
+  const flatpaks = fpCollect();
+  const packages = pkgCollect();
+  const extraRun = repoCmds.slice();
 
   let customImage = true;
   let target = undefined;
@@ -1010,10 +1018,6 @@ function buildRequestFromForm(existingOp = null) {
   let outputFilename = `${BUILDER_CONFIG.output.filename_prefix}-${(defaultRef.split("/").pop() || "image").replace(/[:/]/g, "-")}.iso`;
 
   if (catalogEntry) {
-    if (catalogEntry.publication?.ref && !defaultRef.includes("/")) {
-      ({ registry, image } = parseImage(catalogEntry.publication.ref));
-      installImage = registry === DEFAULT_RELAY ? catalogEntry.publication.ref : image;
-    }
     customImage = false;
     target = {
       variant: catalogEntry.target.variant,
@@ -1111,12 +1115,8 @@ function operationMatchesForm(op) {
   if (!op || !op.request) return false;
   const rawInput = ($("image")?.value || "").trim();
   if (!rawInput) return false;
-  const { registry, image } = parseImage(rawInput);
+  const { registry, image, plat: wantPlat } = resolveImageForForm(rawInput);
   if (!sameImageRef(op.request.image, image) || op.request.registry !== registry) return false;
-  const parsedTuna = parseCuratedTunaRef(rawInput);
-  const wantPlat = parsedTuna
-    ? normalizePlatformForVariant(parsedTuna.variant, currentPlatform())
-    : currentPlatform();
   if (op.request.target?.platform && op.request.target.platform !== wantPlat) return false;
   if (op.platform && op.platform !== wantPlat) return false;
   return true;
@@ -1377,7 +1377,7 @@ async function inspect() {
 
     await window.loadWasm();
     stopWatch = watchEngineMemory();
-    const { registry, image } = parseImage(raw);
+    const { registry, image } = resolveImageForForm(raw);
     log(`inspecting ${image} via ${registry}`);
     if (!hasTestStub) {
       globalThis.tboxLayerCache?.setPrefetchEnabled?.(true);

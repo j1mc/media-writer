@@ -5,7 +5,7 @@ test.beforeEach(async({page})=>{
 });
 test('refresh recovery restores supported choices only after explicit action',async({page})=>{
  await page.locator('.guided-paths button').nth(1).click();
- await page.getByRole('radio',{name:/Bluefin Dakota NVIDIA$/}).check();
+ await page.getByRole('radio',{name:/^Bluefin Dakota NVIDIA(?! Gaming)/}).check();
  await page.locator('#save-plan').click();await expect(page.locator('#plan-status')).toContainText('saved in this tab');
  const stored=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('tbox-planning-v1:tunaos')));expect(stored.filters.base).toBe('dakota-nvidia');expect(stored.extraRun).toBeUndefined();
  await page.reload();await expect(page.locator('#plan-status')).toContainText('saved plan is available');

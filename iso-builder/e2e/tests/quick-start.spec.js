@@ -175,7 +175,7 @@ test.describe("one-click download view", () => {
         write: async () => {}, close: async () => {}, abort: async () => {}, name: suggestedName,
       }) });
       window.loadWasm = async () => {};
-      window.tboxIntrospect = async image => JSON.stringify({ desktop: image.split(":").pop(), kernelVer: "6.12", layerCount: 1, compressedSize: 1 });
+      window.tboxIntrospect = async (_image, _registry, _platform, req) => JSON.stringify({ desktop: req?.target?.flavor || "gnome", kernelVer: "6.12", layerCount: 1, compressedSize: 1 });
       window.tboxBuildIso = async (opts, write) => { window.__builds.push(opts.flatpaks); await write(new Uint8Array(4)); return 4; };
       window.tboxReset = () => null;
     });
@@ -494,7 +494,7 @@ test.describe("a browser build, start to cancel", () => {
         abort: async () => { sessionStorage.setItem("test-aborted", "1"); },
       }) });
       window.loadWasm = async () => {};
-      window.tboxIntrospect = async image => JSON.stringify({ desktop: image.split(":").pop(), kernelVer: "6.12", layerCount: 65, compressedSize: 1 });
+      window.tboxIntrospect = async (_image, _registry, _platform, req) => JSON.stringify({ desktop: req?.target?.flavor || "gnome", kernelVer: "6.12", layerCount: 65, compressedSize: 1 });
       // Never finishes on its own, like a long build.
       window.tboxBuildIso = async () => { globalThis.tboxOnProgress("unpack", 3, 65); await new Promise(() => {}); };
       window.tboxReset = () => null;
