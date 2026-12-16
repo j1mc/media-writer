@@ -1,0 +1,15 @@
+[
+  {
+    "runId": 49864419068,
+    "runAttempt": 1,
+    "date": "2026-12-16",
+    "startedAt": "2026-12-16T17:51:39Z",
+    "sourceSha": "e1dd18764e9c0f87e60b177070c22f7bf6ef961d",
+    "event": "schedule",
+    "verdict": "failure",
+    "runUrl": "https://github.com/j1mc/media-writer/actions/runs/49864419068",
+    "eligible": false,
+    "reason": "Native semantic proof missing",
+    "autoReleaseTag": null
+  }
+]
