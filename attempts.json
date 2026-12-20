@@ -50,5 +50,18 @@
     "eligible": false,
     "reason": "Native semantic proof missing",
     "autoReleaseTag": null
+  },
+  {
+    "runId": 50629208372,
+    "runAttempt": 1,
+    "date": "2026-12-20",
+    "startedAt": "2026-12-20T13:08:13Z",
+    "sourceSha": "e1dd18764e9c0f87e60b177070c22f7bf6ef961d",
+    "event": "schedule",
+    "verdict": "failure",
+    "runUrl": "https://github.com/j1mc/media-writer/actions/runs/50629208372",
+    "eligible": false,
+    "reason": "Native semantic proof missing",
+    "autoReleaseTag": null
   }
 ]
